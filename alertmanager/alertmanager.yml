@@ -1,0 +1,24 @@
+# Alertmanager on pg2 (/etc/prometheus/alertmanager.yml, 640 root:prometheus).
+# Alerts go to Telegram. No secrets in this file:
+#   - the bot token is read from bot_token_file (on pg2 only, original in Bitwarden)
+#   - the chat id below is a placeholder; on pg2 it is replaced with the number
+#     from ~/telegram_chat_id:
+#     sed -E "s/^( *chat_id:) CHAT_ID$/\1 $(cat ~/telegram_chat_id)/" alertmanager.yml > ~/alertmanager.yml
+#     amtool check-config ~/alertmanager.yml
+# The message text comes from homelab.tmpl (on pg2: /etc/prometheus/homelab.tmpl).
+templates:
+  - /etc/prometheus/homelab.tmpl
+route:
+  receiver: telegram
+  group_by: [alertname, instance]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token_file: /etc/prometheus/telegram_bot_token
+        chat_id: CHAT_ID
+        send_resolved: true
+        parse_mode: HTML
+        message: '{{ template "homelab.telegram" . }}'

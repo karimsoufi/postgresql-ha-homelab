@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the login gate probe every minute
+
+[Timer]
+OnCalendar=*:*:00
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

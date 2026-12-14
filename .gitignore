@@ -1,0 +1,15 @@
+# Never commit secrets or local state (8.2): secrets live in Bitwarden only
+*.key
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
+.vault_pass*
+*vault*.yml
+*.retry
+# local clutter
+.DS_Store
+__pycache__/
+*.pyc
+.ansible/

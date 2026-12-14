@@ -1,0 +1,19 @@
+{{/* Homelab: short Telegram messages. What happened, where, what to do. */}}
+{{ define "homelab.where" }}{{ .GroupLabels.alertname }}{{ with index .GroupLabels "instance" }} auf {{ . }}{{ end }}{{ end }}
+
+{{ define "homelab.level" }}{{ $s := index .CommonLabels "severity" }}{{ if eq $s "critical" }}KRITISCH{{ else if eq $s "info" }}HINWEIS{{ else }}WARNUNG{{ end }}{{ end }}
+
+{{ define "homelab.telegram" }}
+{{- if .Alerts.Firing }}<b>{{ template "homelab.level" . }}: {{ template "homelab.where" . }}</b>
+{{- range .Alerts.Firing }}
+{{ .Annotations.summary }}
+Was tun: {{ .Annotations.runbook }}
+Seit {{ .StartsAt.UTC.Format "02.01. 15:04" }} UTC
+{{ end }}{{ end }}
+{{- if .Alerts.Resolved }}{{ if .Alerts.Firing }}
+{{ end }}<b>ENTWARNUNG: {{ template "homelab.where" . }}</b>
+{{- range .Alerts.Resolved }}
+War: {{ .Annotations.summary }}
+Von {{ .StartsAt.UTC.Format "02.01. 15:04" }} bis {{ .EndsAt.UTC.Format "15:04" }} UTC
+{{ end }}{{ end }}
+{{- end }}

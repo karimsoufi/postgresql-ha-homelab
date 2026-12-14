@@ -1,0 +1,9 @@
+[Unit]
+Description=Login gate probe for the application roles (node_exporter textfile)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/login-gate-probe.sh
+Nice=10

@@ -1,0 +1,260 @@
+# Unit tests for alert rules; MemoryLow, BackupTooOld and LoginGateProbeStale cannot be triggered safely on the servers.
+# Run next to homelab.yml: promtool test rules homelab_test.yml
+rule_files:
+  - homelab.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{instance="pg2",job="node"}'
+        values: '300000000x20'
+      - series: 'node_memory_MemTotal_bytes{instance="pg2",job="node"}'
+        values: '4000000000x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MemoryLow
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: MemoryLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: pg2
+              job: node
+            exp_annotations:
+              summary: "Weniger als 10 % Arbeitsspeicher frei auf pg2"
+              runbook: "free -m; ps aux --sort=-rss | head. Kein Swap: Sonst beendet der Kernel einen Prozess, im schlimmsten Fall PostgreSQL."
+  - interval: 1m
+    input_series:
+      - series: 'pgbackrest_backup_last_timestamp_seconds{instance="pg1",job="node",stanza="main",type="diff"}'
+        values: '-100000x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BackupTooOld
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: BackupTooOld
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Die neueste Sicherung ist älter als 26 Stunden, oder der Messwert fehlt"
+              runbook: "Auf pg1: systemctl list-timers 'pgbackrest*'; journalctl -u pgbackrest-backup@diff.service -n 30; sudo -u postgres pgbackrest --stanza=main info. Ist pg1 Leader? Fehlt nur der Messwert: systemctl status pgbackrest-metrics.service"
+  - interval: 1m
+    input_series:
+      - series: 'pgbackrest_backup_last_timestamp_seconds{instance="pg1",job="node",stanza="main",type="diff"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BackupTooOld
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_activity_count{instance="pg1",job="postgres",datname="appdb",state="active",usename="postgres",application_name="psql",backend_type="client backend",wait_event_type="Lock",wait_event="relation"}'
+        values: '3x10'
+      - series: 'pg_stat_activity_count{instance="pg1",job="postgres",datname="appdb",state="idle",usename="prometheus",application_name="postgres_exporter",backend_type="client backend",wait_event_type="Client",wait_event="ClientRead"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: LockWaits
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: LockWaits
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: pg1
+              datname: appdb
+            exp_annotations:
+              summary: "3 Sitzung(en) in appdb auf pg1 warten seit mindestens 2 Minuten auf eine Sperre"
+              runbook: "psql auf pg1: select pid, application_name, state, pg_blocking_pids(pid), now() - xact_start from pg_stat_activity where datname = 'appdb'; den Sperrhalter benennen, nur ihn beenden (idle in transaction: pg_terminate_backend). Im Server-Log stehen die Wartenden mit Process holding the lock."
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_activity_count{instance="pg1",job="postgres",datname="appdb",state="idle",usename="prometheus",application_name="postgres_exporter",backend_type="client backend",wait_event_type="Client",wait_event="ClientRead"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LockWaits
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'pg_scrape_collector_success{instance="pg1",job="postgres",collector="stat_user_tables"}'
+        values: '0x15'
+      - series: 'pg_scrape_collector_success{instance="pg1",job="postgres",collector="locks"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ExporterCollectorFailed
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ExporterCollectorFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: pg1
+              job: postgres
+              collector: stat_user_tables
+            exp_annotations:
+              summary: "Der Sammler stat_user_tables des Postgres-Exporters auf pg1 liefert seit 10 Minuten nichts"
+              runbook: "Auf pg1: journalctl -u prometheus-postgres-exporter -n 30 nennt den Fehler. lock timeout: eine Sperre blockiert (LockWaits); permission denied: Rechte der Rolle prometheus prüfen."
+  - interval: 1m
+    input_series:
+      - series: 'node_cpu_seconds_total{instance="pg1",job="node",cpu="0",mode="idle"}'
+        values: '0+3x30'
+      - series: 'node_cpu_seconds_total{instance="pg1",job="node",cpu="1",mode="idle"}'
+        values: '0+3x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighCpu
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: HighCpu
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: pg1
+            exp_annotations:
+              summary: "CPU auf pg1 seit 10 Minuten über 90 % ausgelastet"
+              runbook: "top -o %CPU auf pg1: welcher Prozess? Bei postgres: pg_stat_activity nach aktiven Abfragen (application_name, now() - query_start), Server-Log nach duration-Zeilen, Plan der häufigsten Abfrage mit EXPLAIN (ANALYZE, BUFFERS) prüfen: fehlender Index, leere Visibility Map?"
+  - interval: 1m
+    input_series:
+      - series: 'node_cpu_seconds_total{instance="pg2",job="node",cpu="0",mode="idle"}'
+        values: '0+30x30'
+      - series: 'node_cpu_seconds_total{instance="pg2",job="node",cpu="1",mode="idle"}'
+        values: '0+30x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HighCpu
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_activity_count{instance="pg1",job="postgres",datname="appdb",state="idle",usename="drill",application_name="leak",backend_type="client backend",wait_event_type="Client",wait_event="ClientRead"}'
+        values: '5x2 96x10'
+      - series: 'pg_settings_max_connections{instance="pg1",job="postgres"}'
+        values: '100x15'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ConnectionsExhausted
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ConnectionsExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: pg1
+            exp_annotations:
+              summary: "Über 95 % von max_connections belegt auf pg1: neue Verbindungen werden abgewiesen"
+              runbook: "Als postgres auf pg1 anmelden (reservierte Plätze): select usename, application_name, state, count(*) from pg_stat_activity group by 1, 2, 3 order by 4 desc; den Verursacher mit ALTER ROLE ... CONNECTION LIMIT begrenzen, dann nur seine untätigen Sitzungen beenden."
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_activity_count{instance="pg1",job="postgres",datname="appdb",state="idle",usename="drill",application_name="busy",backend_type="client backend",wait_event_type="Client",wait_event="ClientRead"}'
+        values: '85x15'
+      - series: 'pg_settings_max_connections{instance="pg1",job="postgres"}'
+        values: '100x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ConnectionsExhausted
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{instance="pg1",job="node",mountpoint="/mnt/backup",fstype="ext4",device="/dev/sdb"}'
+        values: '9000000000 9000000000 0x10'
+      - series: 'node_filesystem_size_bytes{instance="pg1",job="node",mountpoint="/mnt/backup",fstype="ext4",device="/dev/sdb"}'
+        values: '10000000000x12'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: DiskSpaceCritical
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: DiskSpaceCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: pg1
+              job: node
+              mountpoint: /mnt/backup
+              fstype: ext4
+              device: /dev/sdb
+            exp_annotations:
+              summary: "Weniger als 5 % frei auf pg1 /mnt/backup"
+              runbook: "Sofort handeln: sudo du -xh --max-depth=2 /mnt/backup | sort -h | tail; nie in pg_wal oder im Repository löschen. Auf /mnt/backup steht sonst die Archivierung, auf / bald PostgreSQL selbst: pg_stat_archiver und die Größe von pg_wal prüfen."
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{instance="pg1",job="node",mountpoint="/mnt/backup",fstype="ext4",device="/dev/sdb"}'
+        values: '1000000000x12'
+      - series: 'node_filesystem_size_bytes{instance="pg1",job="node",mountpoint="/mnt/backup",fstype="ext4",device="/dev/sdb"}'
+        values: '10000000000x12'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DiskSpaceCritical
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'homelab_login_gate_open{instance="pg2",job="node",server="10.0.0.2",role="svc_app"}'
+        values: '1 0x10'
+      - series: 'homelab_login_gate_open{instance="pg2",job="node",server="10.0.0.3",role="svc_report"}'
+        values: '1x11'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LoginGateClosed
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: LoginGateClosed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: pg2
+              job: node
+              server: 10.0.0.2
+              role: svc_app
+            exp_annotations:
+              summary: "svc_app kommt auf 10.0.0.2 nicht bis zur Passwortabfrage"
+              runbook: "Auf pg2: journalctl -u login-gate-probe -n 8 nennt die Meldung. rejects connection: eine reject-Regel greift; no pg_hba.conf entry: keine Regel passt. Dann psql auf 10.0.0.2: select rule_number, type, database, user_name, address, auth_method from pg_hba_file_rules; die Liste lebt in etcd (patronictl show-config), ändern nur mit patronictl edit-config. certificate: Zertifikat und CA prüfen. refused oder timeout: PostgreSQL und Netz."
+  - interval: 1m
+    input_series:
+      - series: 'homelab_login_gate_timestamp_seconds{instance="pg2",job="node"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: LoginGateProbeStale
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: LoginGateProbeStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Die Anmeldeprobe hat seit über 5 Minuten nichts geschrieben, oder der Messwert fehlt"
+              runbook: "Auf pg2: systemctl list-timers 'login-gate*'; systemctl status login-gate-probe.service; journalctl -u login-gate-probe -n 20"
+  - interval: 1m
+    input_series:
+      - series: 'homelab_login_gate_timestamp_seconds{instance="pg2",job="node"}'
+        values: '0+60x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LoginGateProbeStale
+        exp_alerts: []
+  # ArchiveFailures: runbook with the [045] case after a rewind (Drill 4)
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_archiver_failed_count{instance="pg1",job="postgres"}'
+        values: '93 94 95 96x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ArchiveFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: pg1
+              job: postgres
+            exp_annotations:
+              summary: "WAL-Archivierung auf pg1 scheitert"
+              runbook: "Auf pg1: select * from pg_stat_archiver; den Grund nennt das Server-Log (sudo grep -F -A2 'ERROR: [' /var/log/postgresql/postgresql-18-main.log | tail -n 6), sonst sudo -u postgres pgbackrest --stanza=main check. Platz und Rechte auf /mnt/backup prüfen. [045] bei einer Datei einer alten Timeline nach pg_rewind: Patroni hat vor dem Rewind die verworfene Fassung archiviert. Fassung aus archive-get mit der lokalen per cmp vergleichen; liegt die erste Abweichung hinter dem Abzweig (patronictl history, Versatz im Segment), in pg_wal/archive_status .ready in .done umbenennen, sonst nichts ändern. Solange es scheitert, wächst pg_wal."
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_archiver_failed_count{instance="pg1",job="postgres"}'
+        values: '93x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ArchiveFailures
+        exp_alerts: []

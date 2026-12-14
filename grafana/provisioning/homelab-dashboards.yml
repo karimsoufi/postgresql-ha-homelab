@@ -1,0 +1,11 @@
+# Grafana: load the homelab dashboards from files (dashboards as code)
+apiVersion: 1
+providers:
+  - name: homelab
+    folder: Homelab
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards/homelab

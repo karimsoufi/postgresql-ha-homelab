@@ -1,0 +1,8 @@
+[Unit]
+Description=Write pgBackRest metrics for the node_exporter textfile collector
+RequiresMountsFor=/mnt/backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pgbackrest-metrics.sh
+Nice=10

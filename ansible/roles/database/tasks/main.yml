@@ -48,7 +48,7 @@
 
 # Schema public in appdb is closed to PUBLIC (week 3); the exporter needs it for the
 # view pg_stat_statements that lives there. This also reaches pgstattuple (week 4),
-# which prometheus may run anyway through pg_monitor; its statement_timeout of 10s
+# which prometheus may run anyway through pg_monitor; its statement_timeout of 5s
 # ends such a scan.
 - name: Run in appdb (grants for the exporter, pg_stat_statements once it is loaded)
   ansible.builtin.command:

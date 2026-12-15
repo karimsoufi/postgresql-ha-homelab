@@ -8,7 +8,7 @@
   changed_when: false
   check_mode: false
 
-- name: Current state (reserved connections for prometheus, pg_stat_statements loaded, extension in appdb)
+- name: Current state (reserved connections, pg_stat_statements loaded, extension, schema public for prometheus)
   ansible.builtin.command:
     argv:
       - runuser
@@ -25,7 +25,8 @@
       - >-
         select pg_has_role('prometheus', 'pg_use_reserved_connections', 'member'),
         current_setting('shared_preload_libraries') ~ '\mpg_stat_statements\M',
-        exists (select from pg_extension where extname = 'pg_stat_statements')
+        exists (select from pg_extension where extname = 'pg_stat_statements'),
+        has_schema_privilege('prometheus', 'public', 'USAGE')
   register: database_state
   changed_when: false
   check_mode: false
@@ -36,7 +37,8 @@
     database_todo: >-
       {{ ([] if database_primary.stdout != 't' else
           (['grant pg_use_reserved_connections to prometheus'] if database_state.stdout.split()[0] == 'f' else [])
-          + (['create extension pg_stat_statements'] if database_state.stdout.split()[1:] == ['t', 'f'] else [])) }}
+          + (['create extension pg_stat_statements'] if database_state.stdout.split()[1:3] == ['t', 'f'] else [])
+          + (['grant usage on schema public to prometheus'] if database_state.stdout.split()[3] == 'f' else [])) }}
 
 - name: Check mode, would run in appdb
   ansible.builtin.debug:
@@ -44,7 +46,11 @@
   changed_when: true
   when: ansible_check_mode and database_todo | length > 0
 
-- name: Run in appdb (grant for the exporter from Drill 8, pg_stat_statements once it is loaded)
+# Schema public in appdb is closed to PUBLIC (week 3); the exporter needs it for the
+# view pg_stat_statements that lives there. This also reaches pgstattuple (week 4),
+# which prometheus may run anyway through pg_monitor; its statement_timeout of 10s
+# ends such a scan.
+- name: Run in appdb (grants for the exporter, pg_stat_statements once it is loaded)
   ansible.builtin.command:
     argv: [runuser, -u, postgres, --, psql, -XAtq, -v, ON_ERROR_STOP=1, -d, appdb, -c, "{{ item }}"]
   loop: "{{ database_todo }}"

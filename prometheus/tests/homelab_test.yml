@@ -258,3 +258,33 @@ tests:
       - eval_time: 12m
         alertname: ArchiveFailures
         exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_statements_seconds_total{instance="pg1",job="postgres",datname="appdb",user="svc_app",queryid="123"}'
+        values: '0+0.8x30'
+      - series: 'pg_stat_statements_calls_total{instance="pg1",job="postgres",datname="appdb",user="svc_app",queryid="123"}'
+        values: '0+1x30'
+      - series: 'pg_stat_statements_seconds_total{instance="pg1",job="postgres",datname="appdb",user="postgres",queryid="124"}'
+        values: '0+0.8x30'
+      - series: 'pg_stat_statements_calls_total{instance="pg1",job="postgres",datname="appdb",user="postgres",queryid="124"}'
+        values: '0+1x30'
+      - series: 'pg_stat_statements_seconds_total{instance="pg1",job="postgres",datname="appdb",user="svc_report",queryid="125"}'
+        values: '0+0.4x30'
+      - series: 'pg_stat_statements_calls_total{instance="pg1",job="postgres",datname="appdb",user="svc_report",queryid="125"}'
+        values: '0+0.2x30'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SlowQueries
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SlowQueries
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: pg1
+              datname: appdb
+              user: svc_app
+              queryid: "123"
+            exp_annotations:
+              summary: "Abfrage 123 von svc_app in appdb auf pg1 braucht im Schnitt 800ms (15 min, mindestens 5 Aufrufe)"
+              runbook: "psql auf pg1: select calls, round(mean_exec_time) as ms, query from pg_stat_statements where queryid = 123; dann EXPLAIN (ANALYZE, BUFFERS) mit echten Werten. Dashboard Datenbank, Teuerste Abfragen. Admin-Abfragen als postgres zählen nicht."

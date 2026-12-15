@@ -114,6 +114,23 @@ groups:
         annotations:
           summary: "Deadlock in {{ $labels.datname }} auf {{ $labels.instance }}"
           runbook: "PostgreSQL-Log nach 'deadlock detected' durchsuchen, dort stehen beide Abfragen. Zugriffsreihenfolge im Code angleichen."
+      # increase() counts calls only from the first scrape of a statement on: a short burst
+      # of a brand-new statement goes unseen, a slow query that keeps coming back does not
+      - alert: SlowQueries
+        expr: |
+          (
+            sum by (instance, datname, user, queryid) (increase(pg_stat_statements_seconds_total{user!="postgres"}[15m]))
+            /
+            sum by (instance, datname, user, queryid) (increase(pg_stat_statements_calls_total{user!="postgres"}[15m]))
+          ) > 0.5
+          and
+          sum by (instance, datname, user, queryid) (increase(pg_stat_statements_calls_total{user!="postgres"}[15m])) >= 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Abfrage {{ $labels.queryid }} von {{ $labels.user }} in {{ $labels.datname }} auf {{ $labels.instance }} braucht im Schnitt {{ $value | humanizeDuration }} (15 min, mindestens 5 Aufrufe)"
+          runbook: "psql auf {{ $labels.instance }}: select calls, round(mean_exec_time) as ms, query from pg_stat_statements where queryid = {{ $labels.queryid }}; dann EXPLAIN (ANALYZE, BUFFERS) mit echten Werten. Dashboard Datenbank, Teuerste Abfragen. Admin-Abfragen als postgres zählen nicht."
       - alert: LoginGateClosed
         expr: homelab_login_gate_open == 0
         for: 2m

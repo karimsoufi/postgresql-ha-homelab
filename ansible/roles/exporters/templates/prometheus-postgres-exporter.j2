@@ -10,4 +10,4 @@
 # them (\\d for \d). If running under systemd, you need to double them again
 # (\\\\d to mean \d), and escape newlines too.
 DATA_SOURCE_NAME='host=/var/run/postgresql dbname=appdb user=prometheus sslmode=disable application_name=postgres_exporter'
-ARGS="--web.listen-address={{ private_ip }}:9187"
+ARGS="--web.listen-address={{ private_ip }}:9187 --collector.stat_statements"

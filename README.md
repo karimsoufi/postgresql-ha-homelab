@@ -33,5 +33,10 @@ ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit
                          aus Bitwarden (bw), nie aus einer Datei; host_vars nennen nur
                          die Namen der Einträge. inventory_check.yml vergleicht nur
                          lesend die Dateien hier mit den Servern; site.yml spielt
-                         sie mit Rollen ein (zuerst immer --check --diff)
+                         sie mit Rollen ein (zuerst immer --check --diff);
+                         snapshot_base.yml liest das Grundsystem nach
+                         ansible/snapshot/ (maskiert, nicht im Repository)
+system/                  Grundsystem für Ansible (8.2): SSH-Härtung, öffentlicher
+                         Schlüssel von dba, automatische Updates, PGDG-Quelle,
+                         needrestart-Ausnahme für Patroni
 .gitignore               hält Schlüssel, Vault-Dateien und lokalen Kram aus Git heraus

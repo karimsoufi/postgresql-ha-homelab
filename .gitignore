@@ -13,3 +13,5 @@
 __pycache__/
 *.pyc
 .ansible/
+# raw snapshots of the servers for analysis (8.2), masked, never committed
+ansible/snapshot/

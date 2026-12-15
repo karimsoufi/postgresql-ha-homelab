@@ -1,2 +1,11 @@
 # Bitwarden entry with the sudo password of dba on pg1 (the name only, never the password)
 become_item: "pg1 – dba (sudo)"
+
+# Firewall: what the other server may reach here, private network only
+ufw_private_rules:
+  - {from: 10.0.0.3, to: 10.0.0.2, port: "5432", comment: "postgres from pg2 (private net)"}
+  - {from: 10.0.0.3, to: 10.0.0.2, port: "8008", comment: "patroni api from pg2"}
+  - {from: 10.0.0.3, to: 10.0.0.2, port: "9100,9187", comment: "exporters for prometheus on pg2"}
+
+# Volume with the pgBackRest repository (Hetzner volume, ext4)
+backup_volume_uuid: 026152b8-e47c-415a-9254-09cd2f418ea7

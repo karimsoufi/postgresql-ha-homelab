@@ -1,2 +1,8 @@
 # Bitwarden entry with the sudo password of dba on pg2 (the name only, never the password)
 become_item: "pg2 – dba (sudo)"
+
+# Firewall: what the other server may reach here, private network only
+ufw_private_rules:
+  - {from: 10.0.0.2, to: 10.0.0.3, port: "5432", comment: "postgres from pg1 (private net)"}
+  - {from: 10.0.0.2, to: 10.0.0.3, port: "2379", comment: "etcd client: Patroni on pg1"}
+  - {from: 10.0.0.2, to: 10.0.0.3, port: "8008", comment: "patroni api from pg1"}

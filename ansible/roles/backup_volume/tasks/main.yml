@@ -1,0 +1,11 @@
+---
+# Hetzner volume with the pgBackRest repository, mounted at /mnt/backup (week 5)
+- name: Backup volume in fstab and mounted
+  ansible.posix.mount:
+    path: /mnt/backup
+    src: "UUID={{ backup_volume_uuid }}"
+    fstype: ext4
+    opts: defaults,nofail
+    dump: "0"
+    passno: "2"
+    state: mounted

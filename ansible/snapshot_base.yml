@@ -1,0 +1,138 @@
+---
+# Read-only snapshot of the base system (8.2, step 3): copies selected config files
+# and command outputs from pg1 and pg2 into ansible/snapshot/<host>/ on the Mac
+# (git-ignored). Never secrets: no keys, no passwords, nothing from PostgreSQL,
+# Patroni or pgBackRest; public IPv4 and IPv6 addresses are masked. Changes nothing
+# on the servers.   ansible-playbook snapshot_base.yml
+- name: Snapshot of the base system (read-only)
+  hosts: all
+  gather_facts: false
+  vars:
+    snapshot: "{{ playbook_dir }}/snapshot/{{ inventory_hostname }}"
+    ipv4_public: '\b(?!10\.|127\.|0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b'
+    ipv6_global: '(?i)\b[23][0-9a-f]{3}(?::[0-9a-f]{0,4}){2,7}'
+    nl: "\n"
+    folders:
+      - /etc/ssh/sshd_config.d
+      - /etc/sudoers.d
+      - /etc/needrestart/conf.d
+      - /etc/apt/sources.list.d
+      - /etc/sysctl.d
+      - /etc/systemd/journald.conf.d
+    single_files:
+      - /etc/ssh/sshd_config
+      - /etc/apt/apt.conf.d/20auto-upgrades
+      - /etc/apt/apt.conf.d/50unattended-upgrades
+      - /etc/hosts
+      - /etc/fstab
+      - /home/dba/.ssh/authorized_keys
+    commands:
+      - {name: ufw_status, cmd: ufw status verbose}
+      - {name: timedatectl, cmd: timedatectl show}
+      - {name: tune2fs_root, cmd: "sh -c 'tune2fs -l \"$(findmnt -no SOURCE /)\" | grep -i ^reserved'"}
+      - {name: enabled_units, cmd: systemctl list-unit-files --state=enabled --no-legend --no-pager}
+      - {name: lsblk, cmd: lsblk -f}
+      - {name: cloud_init, cmd: "sh -c 'ls -l /etc/cloud/cloud-init.disabled 2>&1'"}
+      - {name: groups, cmd: getent group sudo postgres prometheus grafana etcd}
+      - {name: dba, cmd: id dba}
+      - {name: ufw_added, cmd: ufw show added}
+      - name: modes
+        cmd: >-
+          bash -c 'stat -c "%U:%G %a %n" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/* /etc/needrestart/conf.d/*
+          /etc/apt/apt.conf.d/20auto-upgrades /etc/apt/apt.conf.d/50unattended-upgrades /etc/apt/sources.list.d/*
+          /etc/apt/keyrings /etc/apt/keyrings/* /home/dba/.ssh /home/dba/.ssh/authorized_keys
+          /etc/cloud/cloud-init.disabled /etc/homelab /etc/homelab/* 2>&1'
+        plain: true
+      - {name: dpkg_verify_etc, cmd: "bash -c 'dpkg --verify | grep \" /etc/\"'", plain: true}
+      - name: etc_unpackaged
+        cmd: >-
+          bash -c 'comm -13 <(dpkg-query -W -f="\${binary:Package}\n" | xargs dpkg-query -L 2>/dev/null
+          | grep "^/etc/" | sort -u) <(find /etc -type f | sort)'
+        plain: true
+      - {name: usr_local, cmd: find /usr/local -type f, plain: true}
+      - {name: apt_manual, cmd: apt-mark showmanual, plain: true}
+      - name: packages
+        cmd: dpkg-query -W -f='${Package}\t${Version}\n'
+        plain: true
+
+  pre_tasks:
+    - name: Fetch the sudo password of dba from Bitwarden, once per host
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
+      no_log: true
+
+  tasks:
+    - name: Files in the folders
+      ansible.builtin.find:
+        paths: "{{ folders }}"
+        file_type: file
+      become: true
+      register: snapshot_found
+
+    - name: Read the files
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      become: true
+      loop: "{{ single_files + (snapshot_found.files | map(attribute='path') | sort) }}"
+      register: snapshot_files
+      failed_when: false
+
+    - name: Folders on the Mac
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+      loop: >-
+        {{ [snapshot ~ '/cmd']
+           + (snapshot_files.results | selectattr('content', 'defined')
+              | map(attribute='item') | map('dirname') | map('regex_replace', '^', snapshot ~ '/files')
+              | unique | list) }}
+
+    - name: Masked copies of the files on the Mac
+      ansible.builtin.copy:
+        content: "{{ item.content | b64decode | regex_replace(ipv4_public, 'x.x.x.x') | regex_replace(ipv6_global, 'x:x::x') }}"
+        dest: "{{ snapshot }}/files{{ item.item }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      loop: "{{ snapshot_files.results | selectattr('content', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Run the commands
+      ansible.builtin.command: "{{ item.cmd }}"
+      become: true
+      loop: "{{ commands }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: snapshot_cmd
+      changed_when: false
+      check_mode: false
+      failed_when: false
+
+    - name: Masked outputs on the Mac
+      ansible.builtin.copy:
+        content: >-
+          {{ snapshot_text if (item.item.plain | default(false))
+             else (snapshot_text | regex_replace(ipv4_public, 'x.x.x.x') | regex_replace(ipv6_global, 'x:x::x')) }}
+        dest: "{{ snapshot }}/cmd/{{ item.item.name }}.txt"
+        mode: "0600"
+      vars:
+        snapshot_text: >-
+          {{ ([item.stdout | default(''), item.stderr | default(''),
+               (item.msg | default('')) if (item.rc | default(0)) != 0 else ''] | select | join(nl)) ~ nl }}
+      delegate_to: localhost
+      become: false
+      loop: "{{ snapshot_cmd.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: >-
+          {{ snapshot_files.results | selectattr('content', 'defined') | list | length }} files,
+          {{ snapshot_cmd.results | length }} commands
+          ({{ snapshot_cmd.results | selectattr('rc', 'ne', 0) | map(attribute='item.name') | list }} with errors),
+          missing: {{ snapshot_files.results | rejectattr('content', 'defined') | map(attribute='item') | list }}

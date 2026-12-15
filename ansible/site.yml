@@ -10,11 +10,26 @@
         ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
       no_log: true
 
-- name: Backup metrics on the pgBackRest host
+- name: Base system on every server
+  hosts: all
+  gather_facts: false
+  become: true
+  roles:
+    - base
+
+- name: Below PostgreSQL on the database servers
+  hosts: postgres
+  gather_facts: false
+  become: true
+  roles:
+    - pg_host
+
+- name: Backup volume and metrics on the pgBackRest host
   hosts: pgbackrest
   gather_facts: false
   become: true
   roles:
+    - backup_volume
     - pgbackrest_metrics
 
 - name: Drop guard in appdb, applied on the primary only

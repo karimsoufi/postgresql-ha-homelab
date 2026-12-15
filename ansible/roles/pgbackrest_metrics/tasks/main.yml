@@ -1,5 +1,10 @@
 ---
 # pgBackRest metrics for the node_exporter textfile collector (week 7)
+- name: Package jq, the script reads the JSON of pgbackrest info with it
+  ansible.builtin.apt:
+    name: jq
+    state: present
+
 - name: Script that writes the metrics
   ansible.builtin.copy:
     src: "{{ homelab_config }}/pg1/pgbackrest-metrics.sh"

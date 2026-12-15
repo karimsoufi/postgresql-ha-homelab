@@ -1,0 +1,39 @@
+---
+# Everything a PostgreSQL server needs below PostgreSQL itself (8.2, step 3)
+- name: Package postgresql-common, brings the key of the PostgreSQL repository
+  ansible.builtin.apt:
+    name: postgresql-common
+    state: present
+
+- name: PostgreSQL repository (PGDG)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/system/apt/pgdg.sources"
+    dest: /etc/apt/sources.list.d/pgdg.sources
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Needrestart never restarts Patroni on its own
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/system/needrestart/50-homelab-patroni.conf"
+    dest: /etc/needrestart/conf.d/50-homelab-patroni.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Device of the root file system
+  ansible.builtin.command: findmnt -no SOURCE /
+  register: pg_host_root_device
+  changed_when: false
+  check_mode: false
+
+- name: Who may use the reserve of the root disk
+  ansible.builtin.command: tune2fs -l {{ pg_host_root_device.stdout }}
+  register: pg_host_tune2fs
+  changed_when: false
+  check_mode: false
+
+- name: The reserve also serves group postgres (Drill 1)
+  ansible.builtin.command: tune2fs -g postgres {{ pg_host_root_device.stdout }}
+  when: "'(group postgres)' not in pg_host_tune2fs.stdout"
+  changed_when: true

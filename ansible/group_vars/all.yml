@@ -5,3 +5,19 @@ ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, 
 
 # The configuration files live next to this directory (single source of truth)
 homelab_config: "{{ playbook_dir }}/.."
+
+# Base system (8.2, step 3): tools and services every server has
+base_packages:
+  - chrony
+  - ufw
+  - unattended-upgrades
+  - needrestart
+  - sysstat
+  - git
+  - htop
+  - tmux
+  - shellcheck
+  - curl
+  - rsync
+  - acl
+private_interface: enp7s0

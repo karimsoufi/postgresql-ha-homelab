@@ -22,7 +22,7 @@
     group: postgres
     mode: "0755"
 
-- name: Homelab settings in conf.d (one file per server until step 4 aligns them)
+- name: Homelab settings in conf.d (same on both servers, pg1 also archives WAL)
   ansible.builtin.copy:
     src: "{{ homelab_config }}/postgresql/{{ inventory_hostname }}/10-homelab.conf"
     dest: /etc/postgresql/18/main/conf.d/10-homelab.conf

@@ -66,6 +66,9 @@ ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit
                          über stdin, ohne Diff und ohne Temp-Datei auf dem Mac.
                          Die Rolle database legt Rechte und Erweiterungen in
                          PostgreSQL an, nur auf dem Primary
+runbooks/                Abläufe von Hand mit Erwartung je Schritt:
+                         rolling-restart.md startet beide Server nacheinander neu
+                         (Pause, Switchover, Differenzsicherung), erprobt 15.12.
 system/                  Grundsystem für Ansible (8.2): SSH-Härtung, öffentlicher
                          Schlüssel von dba, automatische Updates, PGDG-Quelle,
                          needrestart-Ausnahme für Patroni, privates Netz (netplan)

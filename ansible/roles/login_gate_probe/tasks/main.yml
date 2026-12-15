@@ -1,15 +1,20 @@
 ---
 # Login gate probe for the application roles (measure from Drill 7)
-- name: Check for the lab CA (managed with TLS in a later step)
-  ansible.builtin.stat:
-    path: /etc/homelab/lab-ca.crt
-  register: login_gate_probe_ca
+- name: Folder /etc/homelab
+  ansible.builtin.file:
+    path: /etc/homelab
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 
-- name: The probe needs the lab CA
-  ansible.builtin.assert:
-    that: login_gate_probe_ca.stat.exists
-    fail_msg: /etc/homelab/lab-ca.crt is missing; the probe verifies the server certificates with it
-    quiet: true
+- name: Lab CA, the probe verifies the server certificates with it
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/tls/homelab-ca.crt"
+    dest: /etc/homelab/lab-ca.crt
+    owner: root
+    group: root
+    mode: "0644"
 
 - name: Probe script
   ansible.builtin.copy:

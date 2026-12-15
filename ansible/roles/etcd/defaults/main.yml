@@ -1,0 +1,3 @@
+---
+# Identifier of the etcd cluster, used once at bootstrap (not a credential)
+etcd_cluster_id: homelab-etcd

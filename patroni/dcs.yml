@@ -1,0 +1,31 @@
+# DCS configuration of the cluster 18-main as stored in etcd (patronictl
+# show-config, 8.2). Ansible only compares it: change it with patronictl
+# edit-config, then here.
+check_timeline: true
+loop_wait: 10
+maximum_lag_on_failover: 1048576
+postgresql:
+  parameters:
+    log_lock_waits: true
+    log_statement: ddl
+    max_slot_wal_keep_size: 2GB
+  pg_hba:
+  - local   all          postgres                    peer
+  - local   all          all                         peer
+  - host    all          all          127.0.0.1/32   scram-sha-256
+  - host    all          all          ::1/128        scram-sha-256
+  - local   replication  all                         peer
+  - host    replication  all          127.0.0.1/32   scram-sha-256
+  - host    replication  all          ::1/128        scram-sha-256
+  - hostssl appdb        svc_app      10.0.0.0/24    scram-sha-256
+  - hostssl appdb        svc_report   10.0.0.0/24    scram-sha-256
+  - hostssl replication  replicator   10.0.0.2/32    scram-sha-256
+  - hostssl replication  replicator   10.0.0.3/32    scram-sha-256
+  - hostssl postgres     rewinder     10.0.0.2/32    scram-sha-256
+  - hostssl postgres     rewinder     10.0.0.3/32    scram-sha-256
+  - host    all          all          0.0.0.0/0      reject
+  - host    all          all          ::/0           reject
+  use_pg_rewind: true
+  use_slots: true
+retry_timeout: 10
+ttl: 30

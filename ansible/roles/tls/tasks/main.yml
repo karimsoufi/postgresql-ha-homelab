@@ -1,0 +1,63 @@
+---
+# TLS of PostgreSQL with the lab CA (week 3, 6 and 8.2). Each server makes its own
+# key, which never leaves it; the CA key is offline in Bitwarden. Here: owner and
+# mode, the CA for libpq (verify-full) and a check of the current certificate.
+- name: Folder for certificate and key
+  ansible.builtin.file:
+    path: /etc/postgresql/ssl
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0700"
+
+- name: Server key, readable by postgres only
+  ansible.builtin.file:
+    path: /etc/postgresql/ssl/server.key
+    state: file
+    owner: postgres
+    group: postgres
+    mode: "0600"
+
+- name: Server certificate
+  ansible.builtin.file:
+    path: /etc/postgresql/ssl/server.crt
+    state: file
+    owner: postgres
+    group: postgres
+    mode: "0644"
+
+- name: Folder ~/.postgresql of postgres, libpq looks for the CA there
+  ansible.builtin.file:
+    path: /var/lib/postgresql/.postgresql
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0700"
+
+- name: Lab CA for verify-full (replication and pg_rewind)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/tls/homelab-ca.crt"
+    dest: /var/lib/postgresql/.postgresql/root.crt
+    owner: postgres
+    group: postgres
+    mode: "0644"
+
+- name: Check the certificate (CA, key, private address, remaining validity)
+  ansible.builtin.shell:
+    cmd: |
+      crt=/etc/postgresql/ssl/server.crt
+      openssl verify -CAfile /var/lib/postgresql/.postgresql/root.crt "$crt" >/dev/null && echo ca_ok
+      [ "$(openssl x509 -in "$crt" -noout -pubkey)" = "$(openssl pkey -in /etc/postgresql/ssl/server.key -pubout)" ] && echo key_ok
+      grep -q 'IP Address:{{ private_ip }}\b' <<< "$(openssl x509 -in "$crt" -noout -ext subjectAltName)" && echo ip_ok
+      openssl x509 -in "$crt" -noout -checkend {{ tls_min_days * 86400 }} >/dev/null && echo days_ok
+      true
+    executable: /bin/bash
+  register: tls_check
+  changed_when: false
+  check_mode: false
+
+- name: The certificate fits
+  ansible.builtin.assert:
+    that: tls_check.stdout_lines == ['ca_ok', 'key_ok', 'ip_ok', 'days_ok']
+    fail_msg: "server.crt on {{ inventory_hostname }}: {{ tls_check.stdout_lines }}, expected ca_ok, key_ok, ip_ok, days_ok"
+    quiet: true

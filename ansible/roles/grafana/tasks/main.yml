@@ -1,0 +1,59 @@
+---
+# Grafana on pg2 (week 7): package from the Grafana repository, settings as
+# environment variables in a drop-in (grafana.ini stays as shipped) and the data
+# source from a file. The dashboards come with the role grafana_dashboards.
+- name: Signing key of the Grafana repository
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/grafana/apt/grafana.asc"
+    dest: /etc/apt/keyrings/grafana.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Grafana repository
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/grafana/apt/grafana.sources"
+    dest: /etc/apt/sources.list.d/grafana.sources
+    owner: root
+    group: root
+    mode: "0644"
+  register: grafana_source
+
+- name: Grafana
+  ansible.builtin.apt:
+    name: grafana
+    state: present
+    update_cache: "{{ grafana_source is changed }}"
+  tags: packages
+
+- name: Folder for the drop-in of grafana-server
+  ansible.builtin.file:
+    path: /etc/systemd/system/grafana-server.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Drop-in, listen on 127.0.0.1 and no calls home
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/systemd/grafana-server.service.d/10-homelab.conf"
+    dest: /etc/systemd/system/grafana-server.service.d/10-homelab.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart grafana-server
+
+- name: Data source Prometheus, provisioned from a file
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/grafana/provisioning/prometheus-datasource.yml"
+    dest: /etc/grafana/provisioning/datasources/prometheus.yml
+    owner: root
+    group: grafana
+    mode: "0640"
+  notify: Restart grafana-server
+
+- name: Grafana enabled and running
+  ansible.builtin.systemd_service:
+    name: grafana-server
+    enabled: true
+    state: started

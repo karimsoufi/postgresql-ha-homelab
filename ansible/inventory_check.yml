@@ -85,7 +85,7 @@
         label: "{{ item.1.item.dest }}"
 
     - name: Timers
-      ansible.builtin.command: systemctl show -p UnitFileState -p ActiveState {{ item }}
+      ansible.builtin.command: systemctl show -p UnitFileState -p ActiveState {{ item }}  # noqa: command-instead-of-module
       loop: "{{ timers[inventory_hostname] }}"
       register: timer_state
       changed_when: false

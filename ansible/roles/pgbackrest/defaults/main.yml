@@ -1,0 +1,3 @@
+---
+# Bitwarden entry with the passphrase of the repository (the name only)
+pgbackrest_cipher_item: pgBackRest Repository pg1

@@ -1,0 +1,70 @@
+# Patroni for the Debian cluster 18/main on {{ inventory_hostname }} (week 6).
+# No secrets in here: passwords for replicator and rewinder are in ~postgres/.pgpass.
+scope: 18-main
+name: {{ inventory_hostname }}
+
+restapi:
+  listen: {{ private_ip }}:8008
+  connect_address: {{ private_ip }}:8008
+  # changing calls (switchover, restart, ...) only from cluster members
+  allowlist_include_members: true
+
+etcd3:
+  hosts: 10.0.0.3:2379
+
+bootstrap:
+  # written to etcd once by the first node; later changes: patronictl edit-config
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 10
+    maximum_lag_on_failover: 1048576
+    check_timeline: true
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        max_slot_wal_keep_size: 2GB
+      pg_hba:
+        - local   all          postgres                    peer
+        - local   all          all                         peer
+        - host    all          all          127.0.0.1/32   scram-sha-256
+        - host    all          all          ::1/128        scram-sha-256
+        - local   replication  all                         peer
+        - host    replication  all          127.0.0.1/32   scram-sha-256
+        - host    replication  all          ::1/128        scram-sha-256
+        - hostssl appdb        svc_app      10.0.0.0/24    scram-sha-256
+        - hostssl appdb        svc_report   10.0.0.0/24    scram-sha-256
+        - hostssl replication  replicator   10.0.0.2/32    scram-sha-256
+        - hostssl replication  replicator   10.0.0.3/32    scram-sha-256
+        - hostssl postgres     rewinder     10.0.0.2/32    scram-sha-256
+        - hostssl postgres     rewinder     10.0.0.3/32    scram-sha-256
+        - host    all          all          0.0.0.0/0      reject
+        - host    all          all          ::/0           reject
+
+postgresql:
+  listen: {{ private_ip }}:5432
+  connect_address: {{ private_ip }}:5432
+  use_unix_socket: true
+  data_dir: /var/lib/postgresql/18/main
+  bin_dir: /usr/lib/postgresql/18/bin
+  config_dir: /etc/postgresql/18/main
+  authentication:
+    superuser:
+      username: postgres
+    replication:
+      username: replicator
+      sslmode: verify-full
+    rewind:
+      username: rewinder
+      sslmode: verify-full
+  basebackup:
+    checkpoint: fast
+  parameters:
+    unix_socket_directories: /var/run/postgresql
+    logging_collector: "on"
+    log_directory: /var/log/postgresql
+    log_filename: postgresql-18-main.log
+
+watchdog:
+  mode: "off"

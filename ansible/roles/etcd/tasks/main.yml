@@ -1,0 +1,41 @@
+---
+# etcd on pg2 (week 6): single member, the DCS of Patroni. Plain HTTP in the
+# private network, ufw admits only pg1. Ansible never restarts etcd: without it
+# the primary turns read-only once the Patroni TTL (30 s) has passed.
+- name: Etcd server and client
+  ansible.builtin.apt:
+    name: [etcd-server, etcd-client]
+    state: present
+  tags: packages
+
+- name: Settings of etcd (a change needs a planned restart)
+  ansible.builtin.template:
+    src: etcd.default.j2
+    dest: /etc/default/etcd
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Etcd needs a planned restart
+
+- name: Folder for the drop-in of etcd
+  ansible.builtin.file:
+    path: /etc/systemd/system/etcd.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Drop-in, start after the network and restart after an error
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/systemd/etcd.service.d/10-homelab.conf"
+    dest: /etc/systemd/system/etcd.service.d/10-homelab.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: [Reload systemd for etcd, Etcd needs a planned restart]
+
+- name: Etcd enabled and running
+  ansible.builtin.systemd_service:
+    name: etcd
+    enabled: true
+    state: started

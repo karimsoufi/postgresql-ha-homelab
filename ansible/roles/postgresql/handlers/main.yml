@@ -1,0 +1,11 @@
+---
+- name: Reload PostgreSQL
+  ansible.builtin.shell:
+    cmd: >-
+      if pg_isready -q -h /var/run/postgresql; then
+      runuser -u postgres -- psql -XAtq -c 'select pg_reload_conf()'; fi
+  changed_when: true
+
+- name: Reload systemd for PostgreSQL
+  ansible.builtin.systemd_service:
+    daemon_reload: true

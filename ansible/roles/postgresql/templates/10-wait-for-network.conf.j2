@@ -1,0 +1,4 @@
+# Start only when all addresses (incl. {{ private_ip }} on {{ private_interface }}) are configured.
+[Unit]
+Wants=network-online.target
+After=network-online.target

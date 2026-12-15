@@ -1,6 +1,9 @@
 # Bitwarden entry with the sudo password of dba on pg2 (the name only, never the password)
 become_item: "pg2 – dba (sudo)"
 
+# Address in the private network (Patroni, exporters, etcd, certificate)
+private_ip: 10.0.0.3
+
 # Firewall: what the other server may reach here, private network only
 ufw_private_rules:
   - {from: 10.0.0.2, to: 10.0.0.3, port: "5432", comment: "postgres from pg1 (private net)"}

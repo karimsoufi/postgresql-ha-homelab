@@ -1,0 +1,25 @@
+---
+# Disk space check from week 2, on pg1 only: every 15 minutes, as dba.
+- name: Check script
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/pg1/check-disk-space.sh"
+    dest: /usr/local/bin/check-disk-space.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Service and timer
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/pg1/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [disk-check.service, disk-check.timer]
+  notify: Restart disk-check timer
+
+- name: Timer enabled and running
+  ansible.builtin.systemd_service:
+    name: disk-check.timer
+    enabled: true
+    state: started

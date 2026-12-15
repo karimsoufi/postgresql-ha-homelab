@@ -1,0 +1,7 @@
+---
+- name: Restart pgBackRest timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: restarted
+    daemon_reload: true
+  loop: [pgbackrest-backup-diff.timer, pgbackrest-backup-full.timer, pgbackrest-check.timer]

@@ -1,0 +1,79 @@
+---
+# Patroni guards PostgreSQL (week 6): configuration without passwords, systemd
+# drop-ins, patronictl for dba, and a check that the DCS in etcd still holds
+# what patroni/dcs.yml says. Ansible never restarts Patroni.
+- name: Patroni and python3-etcd (Patroni imports it for etcd3 as well)
+  ansible.builtin.apt:
+    name: [patroni, python3-etcd]
+    state: present
+  tags: packages
+
+- name: Folder /etc/patroni
+  ansible.builtin.file:
+    path: /etc/patroni
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Patroni configuration (no passwords, they are in ~postgres/.pgpass)
+  ansible.builtin.template:
+    src: 18-main.yml.j2
+    dest: /etc/patroni/18-main.yml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload patroni
+
+- name: Folder for the drop-ins of patroni@18-main
+  ansible.builtin.file:
+    path: /etc/systemd/system/patroni@18-main.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Drop-in, start after network and etcd, restart after a crash
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/systemd/patroni@18-main.service.d/10-homelab.conf"
+    dest: /etc/systemd/system/patroni@18-main.service.d/10-homelab.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd for patroni
+
+- name: Drop-in on the pgBackRest host, /mnt/backup stays mounted while PostgreSQL runs
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/systemd/patroni@18-main.service.d/20-backup-volume.conf"
+    dest: /etc/systemd/system/patroni@18-main.service.d/20-backup-volume.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: "'pgbackrest' in group_names"
+  notify: Reload systemd for patroni
+
+- name: Patronictl for dba without -c
+  ansible.builtin.lineinfile:
+    path: /home/dba/.bashrc
+    regexp: '^export PATRONICTL_CONFIG_FILE='
+    line: export PATRONICTL_CONFIG_FILE=/etc/patroni/18-main.yml
+
+- name: Patroni enabled and running
+  ansible.builtin.systemd_service:
+    name: patroni@18-main
+    enabled: true
+    state: started
+
+- name: DCS configuration as stored in etcd
+  ansible.builtin.command: patronictl -c /etc/patroni/18-main.yml show-config
+  register: patroni_dcs
+  changed_when: false
+  check_mode: false
+  run_once: true
+
+- name: DCS matches patroni/dcs.yml (change it with patronictl edit-config, then the file)
+  ansible.builtin.assert:
+    that: (patroni_dcs.stdout | from_yaml) == (lookup('ansible.builtin.file', homelab_config ~ '/patroni/dcs.yml') | from_yaml)
+    fail_msg: The DCS differs from patroni/dcs.yml; compare with patronictl show-config
+    quiet: true
+  run_once: true

@@ -1,0 +1,10 @@
+---
+# Lines of ~postgres/.pgpass: replication and pg_rewind to both servers. The
+# passwords come from these Bitwarden entries (names only, never the values).
+postgresql_pgpass_lines:
+  - {host: 10.0.0.2, port: 5432, database: "*", user: replicator, item: PostgreSQL pg1 replicator}
+  - {host: 10.0.0.3, port: 5432, database: "*", user: replicator, item: PostgreSQL pg1 replicator}
+  - {host: 10.0.0.2, port: 5432, database: postgres, user: rewinder, item: PostgreSQL pg1 rewinder}
+  - {host: 10.0.0.3, port: 5432, database: postgres, user: rewinder, item: PostgreSQL pg1 rewinder}
+# A backslash, for escaping : and \ in .pgpass (Jinja keeps it as written here)
+postgresql_bs: '\'

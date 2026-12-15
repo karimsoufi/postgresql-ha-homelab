@@ -1,0 +1,72 @@
+---
+# PostgreSQL 18 under Patroni (weeks 3 to 6): Debian start file, settings in
+# conf.d, the network drop-in and ~postgres/.pgpass for replication and pg_rewind.
+- name: PostgreSQL 18 from the PGDG repository
+  ansible.builtin.apt:
+    name: postgresql-18
+    state: present
+  tags: packages
+
+- name: Patroni starts PostgreSQL, Debian must not (start.conf manual)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/postgresql/start.conf"
+    dest: /etc/postgresql/18/main/start.conf
+    mode: "0644"
+  notify: Reload systemd for PostgreSQL
+
+- name: Folder conf.d
+  ansible.builtin.file:
+    path: /etc/postgresql/18/main/conf.d
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0755"
+
+- name: Homelab settings in conf.d (one file per server until step 4 aligns them)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/postgresql/{{ inventory_hostname }}/10-homelab.conf"
+    dest: /etc/postgresql/18/main/conf.d/10-homelab.conf
+    owner: postgres
+    group: postgres
+    mode: "0644"
+  notify: Reload PostgreSQL
+
+- name: Folder for the drop-in of postgresql@18-main
+  ansible.builtin.file:
+    path: /etc/systemd/system/postgresql@18-main.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Drop-in, PostgreSQL waits for the private address
+  ansible.builtin.template:
+    src: 10-wait-for-network.conf.j2
+    dest: /etc/systemd/system/postgresql@18-main.service.d/10-wait-for-network.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd for PostgreSQL
+
+- name: Passwords for replication and pg_rewind from Bitwarden (in memory)
+  ansible.builtin.set_fact:
+    postgresql_pgpass_secrets: >-
+      {{ postgresql_pgpass_secrets | default({}) | combine({item:
+         lookup('community.general.bitwarden', item, field='password', result_count=1) | first}) }}
+  loop: "{{ postgresql_pgpass_lines | map(attribute='item') | unique }}"
+  no_log: true
+
+- name: Content of .pgpass (in memory, rendered here because the template is in this role)
+  ansible.builtin.set_fact:
+    postgresql_pgpass_content: "{{ lookup('ansible.builtin.template', 'pgpass.j2') }}"
+  no_log: true
+
+- name: File .pgpass of postgres
+  ansible.builtin.include_role:
+    name: secret_file
+  vars:
+    secret_file_path: /var/lib/postgresql/.pgpass
+    secret_file_content: "{{ postgresql_pgpass_content }}"
+    secret_file_owner: postgres
+    secret_file_group: postgres
+    secret_file_mode: "0600"

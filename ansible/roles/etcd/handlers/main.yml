@@ -1,0 +1,10 @@
+---
+- name: Reload systemd for etcd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Etcd needs a planned restart
+  ansible.builtin.debug:
+    msg: >-
+      etcd runs with the old settings. Restart it in a quiet moment
+      (patronictl pause, systemctl restart etcd, patronictl resume).

@@ -1,0 +1,110 @@
+---
+# One-time move of the lab CA key from pg1 into Bitwarden (8.2, decision of 15.12.).
+# The key travels in memory from pg1 into a secure note: no screen, no file, no log
+# (pipelining in ansible.cfg keeps module arguments out of temporary files).
+# Checks: the note is on the Bitwarden server (bw sync), its content equals ca.key
+# on pg1 and its public key matches ca.crt. The key stays on pg1 for now; it goes
+# only after a test signature with the copy from Bitwarden (later step).
+#   ansible-playbook ca_to_bitwarden.yml
+- name: Lab CA key into Bitwarden (one-time)
+  hosts: pg1
+  gather_facts: false
+  vars:
+    ca_dir: /root/homelab-ca
+    ca_item: CA-Key pg-homelab
+
+  pre_tasks:
+    - name: Fetch the sudo password of dba from Bitwarden
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
+      no_log: true
+
+  tasks:
+    - name: Fresh copy of the vault from the Bitwarden server
+      ansible.builtin.command: bw sync
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: Look for an entry with this name
+      ansible.builtin.command:
+        argv: [bw, list, items, --search, "{{ ca_item }}"]
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: ca_search
+      no_log: true
+
+    - name: Stop if the entry already exists
+      ansible.builtin.assert:
+        that: ca_search.stdout | from_json | selectattr('name', 'equalto', ca_item) | list | length == 0
+        fail_msg: "Bitwarden already has an entry named '{{ ca_item }}'; nothing was changed"
+        quiet: true
+
+    - name: Read the CA key and certificate on pg1
+      ansible.builtin.slurp:
+        src: "{{ ca_dir }}/{{ item }}"
+      become: true
+      loop: [ca.key, ca.crt]
+      register: ca_files
+      no_log: true
+
+    - name: Create the secure note in Bitwarden
+      ansible.builtin.command:
+        argv: [bw, create, item]
+        stdin: "{{ ca_note | to_json | b64encode }}"
+        stdin_add_newline: false
+      vars:
+        ca_note:
+          type: 2
+          name: "{{ ca_item }}"
+          notes: "{{ ca_files.results[0].content | b64decode }}"
+          secureNote: {type: 0}
+          fields: []
+          favorite: false
+          reprompt: 0
+      delegate_to: localhost
+      become: false
+      changed_when: true
+      no_log: true
+
+    - name: Fetch the vault again, so the checks read what the server has
+      ansible.builtin.command: bw sync
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: The note equals ca.key on pg1
+      ansible.builtin.assert:
+        that: ca_copy | trim | hash('sha256') == ca_files.results[0].content | b64decode | trim | hash('sha256')
+        fail_msg: The note differs from ca.key on pg1
+        quiet: true
+      vars:
+        ca_copy: "{{ lookup('community.general.bitwarden', ca_item, field='notes', result_count=1) | first }}"
+
+    - name: Public key of the copy (openssl on the Mac, in memory)
+      ansible.builtin.command:
+        argv: [openssl, pkey, -pubout]
+        stdin: "{{ lookup('community.general.bitwarden', ca_item, field='notes', result_count=1) | first }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: ca_pub_copy
+      no_log: true
+
+    - name: Public key of ca.crt
+      ansible.builtin.command:
+        argv: [openssl, x509, -pubkey, -noout]
+        stdin: "{{ ca_files.results[1].content | b64decode }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: ca_pub_cert
+
+    - name: The copy belongs to the CA certificate
+      ansible.builtin.assert:
+        that: ca_pub_copy.stdout == ca_pub_cert.stdout
+        fail_msg: The public key of the note does not match ca.crt
+        success_msg: >-
+          Bitwarden entry '{{ ca_item }}' is on the server, equals ca.key on pg1 and
+          matches ca.crt; the key is still on pg1

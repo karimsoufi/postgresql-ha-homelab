@@ -5,6 +5,12 @@
     name: postgresql-common
     state: present
 
+- name: Installing PostgreSQL creates no cluster, Patroni does that
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql-common/createcluster.conf
+    regexp: '^#?\s*create_main_cluster\s*='
+    line: create_main_cluster = false
+
 - name: PostgreSQL repository (PGDG)
   ansible.builtin.copy:
     src: "{{ homelab_config }}/system/apt/pgdg.sources"

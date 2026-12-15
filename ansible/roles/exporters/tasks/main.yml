@@ -1,0 +1,52 @@
+---
+# Exporters for Prometheus on pg2 (week 7). Both listen on the private address
+# only; postgres_exporter logs in through the socket as prometheus (peer).
+- name: Exporters node_exporter and postgres_exporter
+  ansible.builtin.apt:
+    name: [prometheus-node-exporter, prometheus-postgres-exporter]
+    state: present
+  tags: packages
+
+- name: Arguments of node_exporter (systemd collector, no container mounts)
+  ansible.builtin.template:
+    src: prometheus-node-exporter.j2
+    dest: /etc/default/prometheus-node-exporter
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart node_exporter
+
+- name: Connection and arguments of postgres_exporter (no password needed)
+  ansible.builtin.template:
+    src: prometheus-postgres-exporter.j2
+    dest: /etc/default/prometheus-postgres-exporter
+    owner: prometheus
+    group: prometheus
+    mode: "0640"
+  notify: Restart postgres_exporter
+
+- name: Folders for the drop-ins
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [prometheus-node-exporter, prometheus-postgres-exporter]
+
+- name: Drop-ins, start after the network and restart after a crash
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/systemd/{{ item }}.service.d/10-homelab.conf"
+    dest: "/etc/systemd/system/{{ item }}.service.d/10-homelab.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [prometheus-node-exporter, prometheus-postgres-exporter]
+  notify: [Restart node_exporter, Restart postgres_exporter]
+
+- name: Exporters enabled and running
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [prometheus-node-exporter, prometheus-postgres-exporter]

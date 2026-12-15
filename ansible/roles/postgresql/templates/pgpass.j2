@@ -1,0 +1,3 @@
+{% for line in postgresql_pgpass_lines %}
+{{ line.host }}:{{ line.port }}:{{ line.database }}:{{ line.user }}:{{ postgresql_pgpass_secrets[line.item] | replace(postgresql_bs, postgresql_bs ~ postgresql_bs) | replace(':', postgresql_bs ~ ':') }}
+{% endfor %}

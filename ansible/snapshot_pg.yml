@@ -1,0 +1,259 @@
+---
+# Read-only snapshot of the PostgreSQL stack (8.2, step 3, part 2): Patroni,
+# PostgreSQL, pgBackRest, etcd, exporters, monitoring, TLS and the private network.
+# Secrets stay on the servers: lines with password, secret or token are redacted,
+# URLs are cut unless they point to a private or loopback address, secret files show
+# only their layout with the values masked, keys only a hash of their public key.
+# Public IPv4 and IPv6 addresses are masked. Writes to ansible/snapshot/<host>/ on
+# the Mac (git-ignored), changes nothing on the servers.   ansible-playbook snapshot_pg.yml
+- name: Snapshot of the PostgreSQL stack (read-only)
+  hosts: all
+  gather_facts: false
+  vars:
+    snapshot: "{{ playbook_dir }}/snapshot/{{ inventory_hostname }}"
+    nl: "\n"
+    ipv4_public: '\b(?!10\.|127\.|0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b'
+    ipv6_global: '(?i)\b[23][0-9a-f]{3}(?::[0-9a-f]{0,4}){2,7}'
+    redact_re: '(?im)^(.*?(?:password|passwd|secret|token)[^:=\n]*[:=]).*$'
+    redact_repl: '\1 <redacted>'
+    # kept: http(s) to 10.x, 127.x or localhost without user, query or fragment
+    url_re: 'https?://(?!(?:10(?:\.\d{1,3}){3}|127(?:\.\d{1,3}){3}|localhost)(?::\d+)?(?:/[^\s''"@?#]*)?(?:[\s''",]|$))[^\s''"]+'
+    common_files:
+      - /etc/patroni/18-main.yml
+      - /etc/postgresql/18/main/conf.d/10-homelab.conf
+      - /etc/postgresql/18/main/postgresql.base.conf
+      - /etc/postgresql/18/main/environment
+      - /etc/postgresql/18/main/pg_ctl.conf
+      - /etc/postgresql/18/main/start.conf
+      - /etc/default/prometheus-node-exporter
+      - /etc/default/prometheus-postgres-exporter
+      - /etc/netplan/60-private-network.yaml
+      - /var/lib/postgresql/.postgresql/root.crt
+    common_folders:
+      - /etc/systemd/system/patroni@18-main.service.d
+      - /etc/systemd/system/postgresql@18-main.service.d
+      - /etc/systemd/system/prometheus-node-exporter.service.d
+      - /etc/systemd/system/prometheus-postgres-exporter.service.d
+    group_files:
+      pgbackrest:
+        - /etc/pgbackrest/pgbackrest.conf
+        - /etc/systemd/system/pgbackrest-backup@.service
+        - /etc/systemd/system/pgbackrest-backup-diff.timer
+        - /etc/systemd/system/pgbackrest-backup-full.timer
+        - /etc/systemd/system/pgbackrest-check.service
+        - /etc/systemd/system/pgbackrest-check.timer
+        - /etc/systemd/system/disk-check.service
+        - /etc/systemd/system/disk-check.timer
+        - /etc/systemd/system/heartbeat.service
+        - /usr/local/bin/check-pgbackrest.sh
+        - /usr/local/bin/check-disk-space.sh
+        - /usr/local/bin/heartbeat.sh
+      monitoring:
+        - /etc/default/etcd
+        - /etc/systemd/system/etcd.service.d/10-homelab.conf
+        - /etc/prometheus/prometheus.yml
+        - /etc/default/prometheus
+        - /etc/default/prometheus-alertmanager
+        - /etc/grafana/grafana.ini
+        - /etc/grafana/provisioning/datasources/prometheus.yml
+        - /etc/systemd/system/grafana-server.service.d/10-homelab.conf
+        - /etc/apt/keyrings/grafana.asc
+    commands:
+      - {name: patroni_dcs, cmd: patronictl -c /etc/patroni/18-main.yml show-config}
+      - {name: patroni_list, cmd: patronictl -c /etc/patroni/18-main.yml list}
+      - name: pg_settings
+        cmd: >-
+          runuser -u postgres -- psql -XAtq -c "select name || ' = ' || setting || ' (' || source || ')'
+          from pg_settings where source not in ('default', 'override') order by name"
+      - name: units
+        cmd: >-
+          systemctl list-units --all --no-legend --no-pager patroni* postgresql* pgbackrest* etcd*
+          prometheus* grafana* disk-check* heartbeat* login-gate*
+    scripts:
+      - name: certificates
+        sh: |
+          pubhash() { sha256sum | cut -c1-16; }
+          for c in /etc/postgresql/ssl/server.crt /var/lib/postgresql/.postgresql/root.crt \
+                   /etc/homelab/lab-ca.crt /root/homelab-ca/*.crt; do
+            [ -f "$c" ] || continue
+            echo "== $c"
+            openssl x509 -in "$c" -noout -subject -issuer -enddate -fingerprint -sha256
+            openssl x509 -in "$c" -noout -ext subjectAltName 2>/dev/null | grep -v 'Subject Alternative Name'
+            echo "public key sha256: $(openssl x509 -in "$c" -noout -pubkey | pubhash)"
+          done
+          for k in /etc/postgresql/ssl/server.key /root/homelab-ca/*.key; do
+            [ -f "$k" ] || continue
+            if pub=$(openssl pkey -in "$k" -pubout -passin pass: 2>/dev/null); then
+              echo "== $k: public key sha256: $(pubhash <<< "$pub")"
+            else
+              echo "== $k: not readable without a passphrase"
+            fi
+          done
+          true
+      - name: secret_layouts
+        sh: |
+          eol() {
+            [ -s "$1" ] || return 0
+            if [ -z "$(tail -c1 "$1")" ]; then echo "(ends with a newline)"; else echo "(no newline at the end)"; fi
+          }
+          f=/var/lib/postgresql/.pgpass
+          if [ -f "$f" ]; then
+            echo "== $f"
+            sed -E -e '/^[[:space:]]*(#|$)/b' -e 's/^((([^:\\]|\\.)*:){4}).*$/\1<value>/;t' -e 's/.*/<line not shown>/' "$f"
+            eol "$f"
+          fi
+          f=/etc/pgbackrest/conf.d/cipher.conf
+          if [ -f "$f" ]; then
+            echo "== $f"
+            sed -E -e '/^[[:space:]]*(#|;|$|\[)/b' -e 's/^([^=]*=[[:space:]]*).*$/\1<value>/;t' -e 's/.*/<line not shown>/' "$f"
+            eol "$f"
+          fi
+          f=/etc/prometheus/telegram_bot_token
+          if [ -f "$f" ]; then
+            echo "== telegram bot file: $(wc -c < "$f") bytes, $(wc -l < "$f") line break(s)"
+            eol "$f"
+          fi
+          true
+      - name: verbatim_lines
+        # comment, sample and cluster-id lines the redaction above would cut; none holds a secret
+        sh: |
+          show() {
+            [ -f "$1" ] || return 0
+            printf '%s:%s: ' "$1" "$2"
+            sed -n "$2p" "$1" | sed -E 's/(pass)(word|wd)/\1_\2/Ig; s/(secre)(t)/\1_\2/Ig; s/(toke)(n)/\1_\2/Ig'
+          }
+          show /etc/patroni/18-main.yml 2
+          show /etc/default/prometheus-postgres-exporter 5
+          show /etc/default/etcd 10
+          true
+      - name: homes
+        sh: |
+          echo "== dba: changes against /etc/skel"
+          for f in .bashrc .profile; do diff -u "/etc/skel/$f" "/home/dba/$f" | tail -n +3; done
+          echo "== files in the home folders and in the CA folder (names only)"
+          ls -la /home/dba /var/lib/postgresql /var/lib/postgresql/.postgresql /root/homelab-ca 2>&1
+          echo "== /etc/postgresql-common/createcluster.conf (without comments)"
+          grep -v -E '^[[:space:]]*(#|$)' /etc/postgresql-common/createcluster.conf
+          true
+      - name: modes
+        sh: |
+          shopt -s nullglob
+          stat -c '%U:%G %a %s %n' \
+            /etc/postgresql/ssl /etc/postgresql/ssl/* /etc/postgresql-common/root.crt \
+            /var/lib/postgresql/.pgpass /var/lib/postgresql/.postgresql /var/lib/postgresql/.postgresql/* \
+            /etc/patroni /etc/patroni/* /etc/postgresql/18/main/conf.d /etc/postgresql/18/main/conf.d/* \
+            /etc/pgbackrest /etc/pgbackrest/* /etc/pgbackrest/conf.d/* \
+            /etc/systemd/system/pgbackrest-* /etc/systemd/system/disk-check.* /etc/systemd/system/heartbeat.service \
+            /etc/systemd/system/*.service.d /etc/systemd/system/*.service.d/* /usr/local/bin/* \
+            /etc/default/prometheus* /etc/default/etcd /etc/netplan/* \
+            /etc/prometheus /etc/prometheus/*.yml /etc/prometheus/telegram_bot_token \
+            /etc/grafana/provisioning/datasources/* /etc/apt/keyrings/* /etc/apt/sources.list.d/* \
+            /etc/homelab /etc/homelab/* /root/homelab-ca /root/homelab-ca/* 2>&1
+          true
+
+  pre_tasks:
+    - name: Fetch the sudo password of dba from Bitwarden, once per host
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
+      no_log: true
+
+  tasks:
+    - name: Files in the folders
+      ansible.builtin.find:
+        paths: "{{ common_folders }}"
+        file_type: file
+      become: true
+      register: snapshot_found
+
+    - name: Read the files
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      become: true
+      loop: >-
+        {{ common_files
+           + (group_files.pgbackrest if 'pgbackrest' in group_names else [])
+           + (group_files.monitoring if 'monitoring' in group_names else [])
+           + (snapshot_found.files | map(attribute='path') | sort) }}
+      register: snapshot_files
+      failed_when: false
+      no_log: true
+
+    - name: Folders on the Mac
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+      loop: >-
+        {{ [snapshot ~ '/cmd']
+           + (snapshot_files.results | selectattr('content', 'defined')
+              | map(attribute='item') | map('dirname') | map('regex_replace', '^', snapshot ~ '/files')
+              | unique | list) }}
+
+    - name: Redacted copies of the files on the Mac
+      ansible.builtin.copy:
+        content: >-
+          {{ item.content | b64decode | regex_replace(redact_re, redact_repl) | regex_replace(url_re, 'https://<redacted>')
+             | regex_replace(ipv4_public, 'x.x.x.x') | regex_replace(ipv6_global, 'x:x::x') }}
+        dest: "{{ snapshot }}/files{{ item.item }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      loop: "{{ snapshot_files.results | selectattr('content', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+      no_log: true
+
+    - name: Run the commands
+      ansible.builtin.command: "{{ item.cmd }}"
+      become: true
+      loop: "{{ commands }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: snapshot_cmd
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      no_log: true
+
+    - name: Run the scripts
+      ansible.builtin.shell: "{{ item.sh }}"
+      args:
+        executable: /bin/bash
+      become: true
+      loop: "{{ scripts }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: snapshot_sh
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      no_log: true
+
+    - name: Redacted outputs on the Mac
+      ansible.builtin.copy:
+        content: >-
+          {{ snapshot_text | regex_replace(redact_re, redact_repl) | regex_replace(url_re, 'https://<redacted>')
+             | regex_replace(ipv4_public, 'x.x.x.x') | regex_replace(ipv6_global, 'x:x::x') }}
+        dest: "{{ snapshot }}/cmd/{{ item.item.name }}.txt"
+        mode: "0600"
+      vars:
+        snapshot_text: >-
+          {{ ([item.stdout | default(''), item.stderr | default(''),
+               (item.msg | default('')) if (item.rc | default(0)) != 0 else ''] | select | join(nl)) ~ nl }}
+      delegate_to: localhost
+      become: false
+      loop: "{{ snapshot_cmd.results + snapshot_sh.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      no_log: true
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: >-
+          {{ snapshot_files.results | selectattr('content', 'defined') | list | length }} files,
+          {{ snapshot_cmd.results | length }} commands and {{ snapshot_sh.results | length }} scripts
+          ({{ (snapshot_cmd.results + snapshot_sh.results) | selectattr('rc', 'ne', 0)
+              | map(attribute='item.name') | list }} with errors),
+          missing: {{ snapshot_files.results | rejectattr('content', 'defined') | map(attribute='item') | list }}

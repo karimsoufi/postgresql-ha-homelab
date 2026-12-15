@@ -1,0 +1,72 @@
+---
+# pgBackRest on pg1 (week 5): encrypted repository on /mnt/backup, backups and
+# the daily check as systemd units. The passphrase comes from Bitwarden.
+- name: PgBackRest
+  ansible.builtin.apt:
+    name: pgbackrest
+    state: present
+  tags: packages
+
+- name: Folders for the configuration, readable for group postgres only
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: postgres
+    mode: "0750"
+  loop: [/etc/pgbackrest, /etc/pgbackrest/conf.d]
+
+- name: Configuration without the passphrase
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/pgbackrest/pgbackrest.conf"
+    dest: /etc/pgbackrest/pgbackrest.conf
+    owner: root
+    group: postgres
+    mode: "0640"
+
+- name: Passphrase of the repository from Bitwarden (in memory)
+  ansible.builtin.set_fact:
+    pgbackrest_cipher_conf: "{{ lookup('ansible.builtin.template', 'cipher.conf.j2') }}"
+  vars:
+    pgbackrest_cipher_pass: "{{ lookup('community.general.bitwarden', pgbackrest_cipher_item, field='password', result_count=1) | first }}"
+  no_log: true
+
+- name: File conf.d/cipher.conf with the passphrase
+  ansible.builtin.include_role:
+    name: secret_file
+  vars:
+    secret_file_path: /etc/pgbackrest/conf.d/cipher.conf
+    secret_file_content: "{{ pgbackrest_cipher_conf }}"
+    secret_file_owner: root
+    secret_file_group: postgres
+    secret_file_mode: "0640"
+
+- name: Check script for the backups (status, age, WAL archiving)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/pgbackrest/check-pgbackrest.sh"
+    dest: /usr/local/bin/check-pgbackrest.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Units for the backups and the daily check
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/pgbackrest/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - pgbackrest-backup@.service
+    - pgbackrest-backup-diff.timer
+    - pgbackrest-backup-full.timer
+    - pgbackrest-check.service
+    - pgbackrest-check.timer
+  notify: Restart pgBackRest timers
+
+- name: Timers enabled and running
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [pgbackrest-backup-diff.timer, pgbackrest-backup-full.timer, pgbackrest-check.timer]

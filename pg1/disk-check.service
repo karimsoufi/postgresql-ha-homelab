@@ -1,0 +1,7 @@
+[Unit]
+Description=Check free disk space on /
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/check-disk-space.sh 20 /
+User=dba

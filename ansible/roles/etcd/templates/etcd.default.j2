@@ -1,0 +1,11 @@
+# etcd on {{ inventory_hostname }} (week 6): single member, DCS for Patroni on pg1 and pg2.
+# Plain HTTP inside the private network; ufw admits only pg1.
+ETCD_NAME={{ inventory_hostname }}
+ETCD_DATA_DIR=/var/lib/etcd/default
+ETCD_LISTEN_CLIENT_URLS=http://127.0.0.1:2379,http://{{ private_ip }}:2379
+ETCD_ADVERTISE_CLIENT_URLS=http://{{ private_ip }}:2379
+ETCD_LISTEN_PEER_URLS=http://{{ private_ip }}:2380
+ETCD_INITIAL_ADVERTISE_PEER_URLS=http://{{ private_ip }}:2380
+ETCD_INITIAL_CLUSTER={{ inventory_hostname }}=http://{{ private_ip }}:2380
+ETCD_INITIAL_CLUSTER_TOKEN={{ etcd_cluster_id }}
+ETCD_INITIAL_CLUSTER_STATE=new

@@ -1,5 +1,20 @@
 ---
 # Alert rules, Alertmanager and the Telegram message template (week 7 and the drills)
+- name: Alertmanager
+  ansible.builtin.apt:
+    name: prometheus-alertmanager
+    state: present
+  tags: packages
+
+- name: Arguments of Alertmanager (127.0.0.1 only, no cluster)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/alertmanager/prometheus-alertmanager.default"
+    dest: /etc/default/prometheus-alertmanager
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart alertmanager
+
 - name: Folder for the alert rules
   ansible.builtin.file:
     path: /etc/prometheus/rules
@@ -44,4 +59,27 @@
     mode: "0640"
     validate: amtool check-config %s
   diff: false
+  notify: Reload alertmanager
+
+- name: Token of the Telegram bot from Bitwarden (in memory)
+  ansible.builtin.set_fact:
+    alerting_bot_token: "{{ lookup('community.general.bitwarden', alerting_bot_item, field='password', result_count=1) | first }}"
+  no_log: true
+
+- name: Token file for Alertmanager (bot_token_file)
+  ansible.builtin.include_role:
+    name: secret_file
+  vars:
+    secret_file_path: /etc/prometheus/telegram_bot_token
+    secret_file_content: "{{ alerting_bot_token }}"
+    secret_file_owner: root
+    secret_file_group: prometheus
+    secret_file_mode: "0640"
+
+# The file is written inside secret_file, which cannot notify a handler of this role
+- name: Alertmanager reads a new token after a reload  # noqa: no-handler
+  ansible.builtin.debug:
+    msg: telegram_bot_token was rewritten
+  when: secret_file_write is changed
+  changed_when: true
   notify: Reload alertmanager

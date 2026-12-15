@@ -1,0 +1,44 @@
+---
+# One file with a secret (8.2). The content arrives in memory (Bitwarden lookup)
+# and reaches the server through stdin; copy and template would first put it into
+# a temporary file on the Mac. No diff: check mode only says that it would change.
+# Variables: secret_file_path, secret_file_content, secret_file_owner,
+# secret_file_group, secret_file_mode
+- name: "Current content of {{ secret_file_path }}"
+  ansible.builtin.slurp:
+    src: "{{ secret_file_path }}"
+  register: secret_file_current
+  failed_when: false
+  no_log: true
+
+- name: "Check mode, would rewrite (content hidden): {{ secret_file_path }}"
+  ansible.builtin.debug:
+    msg: "{{ secret_file_path }} is missing or differs from Bitwarden"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - (secret_file_current.content | default('') | b64decode) != secret_file_content
+
+- name: "Write through stdin: {{ secret_file_path }}"
+  ansible.builtin.shell:
+    cmd: >-
+      set -e; umask 077; tmp=$(mktemp {{ secret_file_path | quote }}.XXXXXX);
+      cat > "$tmp"; chown {{ secret_file_owner }}:{{ secret_file_group }} "$tmp";
+      chmod {{ secret_file_mode }} "$tmp"; mv -f "$tmp" {{ secret_file_path | quote }}
+    stdin: "{{ secret_file_content }}"
+    stdin_add_newline: false
+  register: secret_file_write
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - (secret_file_current.content | default('') | b64decode) != secret_file_content
+  no_log: true
+
+- name: "Owner and mode of {{ secret_file_path }}"
+  ansible.builtin.file:
+    path: "{{ secret_file_path }}"
+    state: file
+    owner: "{{ secret_file_owner }}"
+    group: "{{ secret_file_group }}"
+    mode: "{{ secret_file_mode }}"
+  when: secret_file_current.content is defined or not ansible_check_mode

@@ -1,0 +1,8 @@
+# Private Hetzner network pg-net (10.0.0.0/16), gateway 10.0.0.1.
+# Managed by hand: cloud-init is disabled on this server.
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    enp7s0:
+      dhcp4: true

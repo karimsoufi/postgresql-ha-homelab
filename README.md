@@ -7,16 +7,29 @@ alertmanager/            Zustellung per Telegram: alertmanager.yml und die
                          Nachrichtenvorlage homelab.tmpl (auf pg2 unter
                          /etc/prometheus/). CHAT_ID ist ein Platzhalter: beim
                          Einsetzen durch die Nummer aus ~/telegram_chat_id auf
-                         pg2 ersetzen
+                         pg2 ersetzen. Dazu die Argumente des Dienstes
+                         (prometheus-alertmanager.default, /etc/default/)
+grafana/apt/             Paketquelle und Signaturschlüssel von Grafana (pg2)
 grafana/dashboards/      drei Dashboards: Überblick, Datenbank, Betriebssystem
 grafana/provisioning/    sagt Grafana, wo die Dashboards liegen (auf pg2 unter
-                         /etc/grafana/provisioning/dashboards/homelab.yml)
+                         /etc/grafana/provisioning/dashboards/homelab.yml), und
+                         die Datenquelle Prometheus (prometheus-datasource.yml)
+patroni/dcs.yml          DCS-Konfiguration des Clusters 18-main, wie sie in etcd
+                         steht (patronictl show-config). Ansible vergleicht nur;
+                         ändern mit patronictl edit-config, dann hier
+postgresql/              start.conf (manual: Patroni startet PostgreSQL) und die
+                         Einstellungen in conf.d, vorerst je Server eine Datei
+pgbackrest/              pgBackRest auf pg1: pgbackrest.conf ohne Passphrase, Units
+                         für Sicherungen und Prüfung, Prüfskript
+prometheus/              prometheus.yml (Ziele über das private Netz) und die
+                         Argumente (prometheus.default, /etc/default/prometheus)
 prometheus/rules/        Alarmregeln (auf pg2 unter /etc/prometheus/rules/)
 prometheus/tests/        Tests für die Alarmregeln, auch für Alarme, die man nicht
                          gefahrlos auslösen kann
                          (promtool test rules homelab_test.yml)
 pg1/                     Messwerte zur Sicherung für node_exporter (Skript, Service,
                          Timer; auf pg1 unter /usr/local/bin und /etc/systemd/system)
+                         und die Prüfung des freien Platzes aus Woche 2 (disk-check)
 pg1/app_drop_guard.sql   Löschschutz für appdb (Drill 4): Event-Trigger, der jedes
                          DROP im Schema app zurückrollt, auch für postgres; gewollt
                          nur mit set local homelab.allow_drop = on. Einspielen auf
@@ -31,12 +44,22 @@ pg2/pg_service.conf      libpq-Dienste appdb-rw und appdb-ro für dba auf pg2
 ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit den
                          SSH-Namen pg1 und pg2. Geheimnisse holt Ansible zur Laufzeit
                          aus Bitwarden (bw), nie aus einer Datei; host_vars nennen nur
-                         die Namen der Einträge. inventory_check.yml vergleicht nur
-                         lesend die Dateien hier mit den Servern; site.yml spielt
-                         sie mit Rollen ein (zuerst immer --check --diff);
-                         snapshot_base.yml liest das Grundsystem nach
-                         ansible/snapshot/ (maskiert, nicht im Repository)
+                         die Namen der Einträge. Pipelining gilt auch lokal: Modul-
+                         Argumente (auch Geheimnisse) landen in keiner Temp-Datei.
+                         inventory_check.yml vergleicht nur lesend die Dateien
+                         hier mit den Servern; site.yml spielt sie mit Rollen ein
+                         (zuerst immer --check --diff); snapshot_base.yml und
+                         snapshot_pg.yml lesen Grundsystem und PostgreSQL-Stack
+                         nach ansible/snapshot/ (Geheimnisse geschwärzt, Adressen
+                         maskiert, nicht im Repository); ca_to_bitwarden.yml legt
+                         den Schlüssel der Lab-CA einmalig als sichere Notiz in
+                         Bitwarden an. Geheime Dateien auf den Servern (.pgpass,
+                         cipher.conf, Bot-Token) schreibt die Rolle secret_file
+                         über stdin, ohne Diff und ohne Temp-Datei auf dem Mac
 system/                  Grundsystem für Ansible (8.2): SSH-Härtung, öffentlicher
                          Schlüssel von dba, automatische Updates, PGDG-Quelle,
-                         needrestart-Ausnahme für Patroni
+                         needrestart-Ausnahme für Patroni, privates Netz (netplan)
+systemd/                 Drop-ins für Patroni, die Exporter, etcd und Grafana
+tls/homelab-ca.crt       Zertifikat der Lab-CA (öffentlich); der Schlüssel liegt nur
+                         in Bitwarden, Serverschlüssel bleiben auf ihrem Server
 .gitignore               hält Schlüssel, Vault-Dateien und lokalen Kram aus Git heraus

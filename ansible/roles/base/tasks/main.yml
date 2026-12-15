@@ -49,6 +49,14 @@
     modification_time: preserve
     access_time: preserve
 
+- name: Private network on enp7s0 (no handler, apply by hand with netplan try)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/system/netplan/60-private-network.yaml"
+    dest: /etc/netplan/60-private-network.yaml
+    owner: root
+    group: root
+    mode: "0600"
+
 - name: User dba with sudo
   ansible.builtin.user:
     name: dba

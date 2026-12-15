@@ -1,6 +1,7 @@
 ---
-# Homelab (8.2): what already exists as files in homelab-config, as roles.
+# Homelab (8.2): both servers as code, built from the files in homelab-config.
 # Check first, it must report no changes:  ansible-playbook site.yml --check --diff
+# Package installation can be left out:    --skip-tags packages
 - name: Sudo password of dba from Bitwarden, once per host
   hosts: all
   gather_facts: false
@@ -17,20 +18,39 @@
   roles:
     - base
 
-- name: Below PostgreSQL on the database servers
+- name: PostgreSQL and what it needs, on the database servers
   hosts: postgres
   gather_facts: false
   become: true
   roles:
     - pg_host
+    - tls
+    - postgresql
+    - exporters
 
-- name: Backup volume and metrics on the pgBackRest host
+- name: Backups on the pgBackRest host (and the disk check from week 2)
   hosts: pgbackrest
   gather_facts: false
   become: true
   roles:
     - backup_volume
+    - pgbackrest
     - pgbackrest_metrics
+    - disk_check
+
+- name: Etcd for Patroni on the monitoring host
+  hosts: monitoring
+  gather_facts: false
+  become: true
+  roles:
+    - etcd
+
+- name: Patroni on the database servers
+  hosts: postgres
+  gather_facts: false
+  become: true
+  roles:
+    - patroni
 
 - name: Drop guard in appdb, applied on the primary only
   hosts: postgres
@@ -44,7 +64,9 @@
   gather_facts: false
   become: true
   roles:
+    - prometheus
+    - alerting
+    - grafana
+    - grafana_dashboards
     - login_gate_probe
     - dba_pg_service
-    - alerting
-    - grafana_dashboards

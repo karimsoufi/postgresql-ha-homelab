@@ -52,12 +52,13 @@
   roles:
     - patroni
 
-- name: Drop guard in appdb, applied on the primary only
+- name: Objects in PostgreSQL, applied on the primary only
   hosts: postgres
   gather_facts: false
   become: true
   roles:
     - drop_guard
+    - database
 
 - name: Monitoring host
   hosts: monitoring

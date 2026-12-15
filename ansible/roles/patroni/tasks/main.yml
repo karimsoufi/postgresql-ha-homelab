@@ -1,7 +1,7 @@
 ---
 # Patroni guards PostgreSQL (week 6): configuration without passwords, systemd
-# drop-ins, patronictl for dba, and a check that the DCS in etcd still holds
-# what patroni/dcs.yml says. Ansible never restarts Patroni.
+# drop-ins, patronictl for dba, and the DCS in etcd from patroni/dcs.yml (8.2).
+# Ansible never restarts Patroni or PostgreSQL.
 - name: Patroni and python3-etcd (Patroni imports it for etcd3 as well)
   ansible.builtin.apt:
     name: [patroni, python3-etcd]
@@ -71,9 +71,43 @@
   check_mode: false
   run_once: true
 
-- name: DCS matches patroni/dcs.yml (change it with patronictl edit-config, then the file)
-  ansible.builtin.assert:
-    that: (patroni_dcs.stdout | from_yaml) == (lookup('ansible.builtin.file', homelab_config ~ '/patroni/dcs.yml') | from_yaml)
-    fail_msg: The DCS differs from patroni/dcs.yml; compare with patronictl show-config
-    quiet: true
+- name: DCS against patroni/dcs.yml (with --diff the difference shows here)
+  ansible.utils.fact_diff:
+    before: "{{ patroni_dcs.stdout | from_yaml | to_nice_yaml(indent=2) }}"
+    after: "{{ lookup('ansible.builtin.file', homelab_config ~ '/patroni/dcs.yml') | from_yaml | to_nice_yaml(indent=2) }}"
+  register: patroni_dcs_diff
+  run_once: true
+
+- name: Apply patroni/dcs.yml to the DCS
+  ansible.builtin.command:
+    argv: [patronictl, -c, /etc/patroni/18-main.yml, edit-config, --replace, "-", --force, --quiet]
+    stdin: "{{ lookup('ansible.builtin.file', homelab_config ~ '/patroni/dcs.yml') }}"
+  register: patroni_dcs_apply
+  changed_when: "'Configuration changed' in patroni_dcs_apply.stdout"
+  when: patroni_dcs_diff is changed and not ansible_check_mode
+  run_once: true
+  notify: DCS changed
+
+- name: Check the DCS right after a change
+  ansible.builtin.meta: flush_handlers
+
+- name: Members and pending restarts
+  ansible.builtin.command: patronictl -c /etc/patroni/18-main.yml list --extended --format json
+  register: patroni_members
+  changed_when: false
+  check_mode: false
+  run_once: true
+
+- name: Pending restart (Ansible restarts nothing, see the rolling restart)
+  ansible.builtin.debug:
+    msg: >-
+      {{ patroni_pending | map(attribute='Member')
+         | zip(patroni_pending | map(attribute='Pending restart reason', default=''))
+         | map('join', ': ') | list }}
+  vars:
+    # patronictl leaves empty columns out of its JSON, so the key is only there when set
+    patroni_pending: >-
+      {{ patroni_members.stdout | from_json | selectattr('Pending restart', 'defined')
+         | selectattr('Pending restart', 'equalto', '*') | list }}
+  when: patroni_pending | length > 0
   run_once: true

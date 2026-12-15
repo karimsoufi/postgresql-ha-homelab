@@ -1,0 +1,57 @@
+---
+# Objects inside PostgreSQL (8.2), applied on the primary only; the replica gets
+# them through replication. Check mode only reports what would be done.
+- name: Is this server the primary?
+  ansible.builtin.command:
+    argv: [runuser, -u, postgres, --, psql, -XAtq, -c, "select not pg_is_in_recovery()"]
+  register: database_primary
+  changed_when: false
+  check_mode: false
+
+- name: Current state (reserved connections for prometheus, pg_stat_statements loaded, extension in appdb)
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - postgres
+      - --
+      - psql
+      - -XAtq
+      - -d
+      - appdb
+      - -F
+      - " "
+      - -c
+      - >-
+        select pg_has_role('prometheus', 'pg_use_reserved_connections', 'member'),
+        current_setting('shared_preload_libraries') ~ '\mpg_stat_statements\M',
+        exists (select from pg_extension where extname = 'pg_stat_statements')
+  register: database_state
+  changed_when: false
+  check_mode: false
+  when: database_primary.stdout == 't'
+
+- name: Actions that are due
+  ansible.builtin.set_fact:
+    database_todo: >-
+      {{ ([] if database_primary.stdout != 't' else
+          (['grant pg_use_reserved_connections to prometheus'] if database_state.stdout.split()[0] == 'f' else [])
+          + (['create extension pg_stat_statements'] if database_state.stdout.split()[1:] == ['t', 'f'] else [])) }}
+
+- name: Check mode, would run in appdb
+  ansible.builtin.debug:
+    msg: "{{ database_todo }}"
+  changed_when: true
+  when: ansible_check_mode and database_todo | length > 0
+
+- name: Run in appdb (grant for the exporter from Drill 8, pg_stat_statements once it is loaded)
+  ansible.builtin.command:
+    argv: [runuser, -u, postgres, --, psql, -XAtq, -v, ON_ERROR_STOP=1, -d, appdb, -c, "{{ item }}"]
+  loop: "{{ database_todo }}"
+  changed_when: true
+  when: not ansible_check_mode
+
+- name: The extension waits for the restart
+  ansible.builtin.debug:
+    msg: shared_preload_libraries has no pg_stat_statements yet, the extension follows after the restart
+  when: database_primary.stdout == 't' and database_state.stdout.split()[1] == 'f'

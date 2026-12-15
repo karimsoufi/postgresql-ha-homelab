@@ -1,6 +1,7 @@
-# DCS configuration of the cluster 18-main as stored in etcd (patronictl
-# show-config, 8.2). Ansible only compares it: change it with patronictl
-# edit-config, then here.
+# DCS configuration of the cluster 18-main (8.2): the source for etcd. The role
+# patroni shows the difference in --check --diff and applies it with patronictl
+# edit-config --replace. Settings that need a restart leave the members in
+# pending restart; Ansible never restarts PostgreSQL.
 check_timeline: true
 loop_wait: 10
 maximum_lag_on_failover: 1048576
@@ -9,6 +10,8 @@ postgresql:
     log_lock_waits: true
     log_statement: ddl
     max_slot_wal_keep_size: 2GB
+    reserved_connections: 3
+    shared_preload_libraries: pg_stat_statements
   pg_hba:
   - local   all          postgres                    peer
   - local   all          all                         peer

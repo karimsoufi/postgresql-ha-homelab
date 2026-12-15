@@ -7,3 +7,21 @@
 - name: Reload systemd for patroni
   ansible.builtin.systemd_service:
     daemon_reload: true
+
+- name: Give Patroni one loop to take the DCS change over
+  ansible.builtin.wait_for:
+    timeout: 15
+  listen: DCS changed
+
+- name: DCS after the change
+  ansible.builtin.command: patronictl -c /etc/patroni/18-main.yml show-config
+  register: patroni_dcs_after
+  changed_when: false
+  listen: DCS changed
+
+- name: DCS now matches patroni/dcs.yml
+  ansible.builtin.assert:
+    that: (patroni_dcs_after.stdout | from_yaml) == (lookup('ansible.builtin.file', homelab_config ~ '/patroni/dcs.yml') | from_yaml)
+    fail_msg: The DCS differs from patroni/dcs.yml after the change; compare with patronictl show-config
+    quiet: true
+  listen: DCS changed

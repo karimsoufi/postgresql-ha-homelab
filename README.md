@@ -14,9 +14,11 @@ grafana/dashboards/      drei Dashboards: Überblick, Datenbank, Betriebssystem
 grafana/provisioning/    sagt Grafana, wo die Dashboards liegen (auf pg2 unter
                          /etc/grafana/provisioning/dashboards/homelab.yml), und
                          die Datenquelle Prometheus (prometheus-datasource.yml)
-patroni/dcs.yml          DCS-Konfiguration des Clusters 18-main, wie sie in etcd
-                         steht (patronictl show-config). Ansible vergleicht nur;
-                         ändern mit patronictl edit-config, dann hier
+patroni/dcs.yml          DCS-Konfiguration des Clusters 18-main, die Quelle für
+                         etcd: Die Rolle patroni zeigt den Unterschied im
+                         Probelauf und spielt ihn mit patronictl edit-config
+                         --replace ein. Einstellungen mit Neustart stehen danach
+                         auf pending restart; Ansible startet nichts neu
 postgresql/              start.conf (manual: Patroni startet PostgreSQL) und die
                          Einstellungen in conf.d, vorerst je Server eine Datei
 pgbackrest/              pgBackRest auf pg1: pgbackrest.conf ohne Passphrase, Units
@@ -61,7 +63,9 @@ ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit
                          aus Bitwarden (-e tls_issue=true erzwingt ein neues).
                          Geheime Dateien auf den Servern (.pgpass,
                          cipher.conf, Bot-Token) schreibt die Rolle secret_file
-                         über stdin, ohne Diff und ohne Temp-Datei auf dem Mac
+                         über stdin, ohne Diff und ohne Temp-Datei auf dem Mac.
+                         Die Rolle database legt Rechte und Erweiterungen in
+                         PostgreSQL an, nur auf dem Primary
 system/                  Grundsystem für Ansible (8.2): SSH-Härtung, öffentlicher
                          Schlüssel von dba, automatische Updates, PGDG-Quelle,
                          needrestart-Ausnahme für Patroni, privates Netz (netplan)

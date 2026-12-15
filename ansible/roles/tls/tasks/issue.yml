@@ -1,0 +1,45 @@
+---
+# A new server certificate (8.2). The key is made on the server and stays there
+# (an existing key is kept); only the request travels to the Mac, where the lab CA
+# signs it with its key from Bitwarden, and the certificate travels back.
+- name: Key of the server, only if there is none (EC P-256, stays on the server)
+  ansible.builtin.shell:
+    cmd: >-
+      umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out /etc/postgresql/ssl/server.key
+      && chown postgres:postgres /etc/postgresql/ssl/server.key
+    creates: /etc/postgresql/ssl/server.key
+
+- name: Request for the certificate (public)
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -new
+      - -key
+      - /etc/postgresql/ssl/server.key
+      - -subj
+      - "/CN={{ inventory_hostname }}"
+      - -addext
+      - "subjectAltName=IP:{{ private_ip }},DNS:{{ inventory_hostname }}"
+      - -addext
+      - basicConstraints=critical,CA:FALSE
+      - -addext
+      - keyUsage=critical,digitalSignature
+      - -addext
+      - extendedKeyUsage=serverAuth
+  register: tls_csr
+  changed_when: false
+
+- name: Signature by the lab CA on the Mac
+  ansible.builtin.include_tasks: sign.yml
+  vars:
+    tls_csr_pem: "{{ tls_csr.stdout }}"
+
+- name: New certificate for PostgreSQL
+  ansible.builtin.copy:
+    content: "{{ tls_signed_pem }}"
+    dest: /etc/postgresql/ssl/server.crt
+    owner: postgres
+    group: postgres
+    mode: "0644"
+  notify: Reload PostgreSQL for the new certificate

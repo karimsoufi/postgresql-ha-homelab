@@ -1,0 +1,112 @@
+---
+# Lab CA offline (8.2, one-time). A probe signature on the Mac with the CA key from
+# Bitwarden proves the copy works (throwaway key and request, all in memory). Only
+# then, after typing DELETE, ca.key and pg1.key (a copy of the server key of pg1)
+# are removed from /root/homelab-ca on pg1. Certificates and requests stay there.
+#   ansible-playbook ca_offline.yml
+- name: Lab CA offline
+  hosts: pg1
+  gather_facts: false
+  vars:
+    ca_dir: /root/homelab-ca
+
+  pre_tasks:
+    - name: Fetch the sudo password of dba from Bitwarden
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
+      no_log: true
+
+  tasks:
+    - name: Throwaway key for the probe (in memory on the Mac)
+      community.crypto.openssl_privatekey_pipe:
+        type: ECC
+        curve: secp256r1
+      delegate_to: localhost
+      become: false
+      register: ca_probe_key
+      no_log: true
+
+    - name: Request for the probe (in memory on the Mac)
+      community.crypto.openssl_csr_pipe:
+        privatekey_content: "{{ ca_probe_key.privatekey }}"
+        common_name: probe
+        subject_alt_name: DNS:probe.invalid
+      delegate_to: localhost
+      become: false
+      register: ca_probe_csr
+      no_log: true
+
+    - name: Probe signature with the CA key from Bitwarden
+      ansible.builtin.include_role:
+        name: tls
+        tasks_from: sign
+      vars:
+        tls_csr_pem: "{{ ca_probe_csr.csr }}"
+        tls_valid_days: 1
+
+    - name: The probe certificate verifies against tls/homelab-ca.crt
+      ansible.builtin.command:
+        argv: [openssl, verify, -CAfile, "{{ homelab_config }}/tls/homelab-ca.crt"]
+        stdin: "{{ tls_signed_pem }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: ca_probe_verify
+
+    - name: Probe ok
+      ansible.builtin.assert:
+        that: ca_probe_verify.stdout is search('OK$')
+        fail_msg: "The probe does not verify: {{ ca_probe_verify.stdout }}; nothing was deleted"
+        quiet: true
+
+    - name: On pg1, ca.key belongs to the lab CA and pg1.key equals the server key
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          pub() { openssl pkey -in "$1" -pubout 2>/dev/null | sha256sum; }
+          [ -f ca.key ] && [ "$(pub ca.key)" = "$(openssl x509 -in ca.crt -noout -pubkey | sha256sum)" ] && echo ca_key_ok
+          [ -f pg1.key ] && [ "$(pub pg1.key)" = "$(pub /etc/postgresql/ssl/server.key)" ] && echo pg1_key_copy_ok
+          true
+        chdir: "{{ ca_dir }}"
+        executable: /bin/bash
+      become: true
+      register: ca_files_check
+      changed_when: false
+
+    - name: Both keys are what they should be
+      ansible.builtin.assert:
+        that: ca_files_check.stdout_lines == ['ca_key_ok', 'pg1_key_copy_ok']
+        fail_msg: >-
+          Check of the keys in {{ ca_dir }}: {{ ca_files_check.stdout_lines }}, expected ca_key_ok
+          and pg1_key_copy_ok; nothing was deleted
+        quiet: true
+
+    - name: Confirmation
+      ansible.builtin.pause:
+        prompt: "Probe ok. Type DELETE to remove ca.key and pg1.key from {{ ca_dir }} on pg1"
+      register: ca_confirm
+
+    - name: Only with DELETE
+      ansible.builtin.assert:
+        that: ca_confirm.user_input == 'DELETE'
+        fail_msg: Not confirmed; nothing was deleted
+        quiet: true
+
+    - name: Remove both private keys (overwrite, then delete)
+      ansible.builtin.command:
+        argv: [shred, --remove, "{{ ca_dir }}/ca.key", "{{ ca_dir }}/pg1.key"]
+      become: true
+      changed_when: true
+
+    - name: Private keys left in the CA folder
+      ansible.builtin.find:
+        paths: "{{ ca_dir }}"
+        patterns: "*.key"
+      become: true
+      register: ca_keys_left
+
+    - name: None left
+      ansible.builtin.assert:
+        that: ca_keys_left.matched == 0
+        fail_msg: "Still there: {{ ca_keys_left.files | map(attribute='path') | list }}"
+        success_msg: "No private key left in {{ ca_dir }}; the lab CA key lives only in Bitwarden"

@@ -1,7 +1,8 @@
 ---
 # TLS of PostgreSQL with the lab CA (week 3, 6 and 8.2). Each server makes its own
-# key, which never leaves it; the CA key is offline in Bitwarden. Here: owner and
-# mode, the CA for libpq (verify-full) and a check of the current certificate.
+# key, which never leaves it; the CA key is offline in Bitwarden. Here: the CA for
+# libpq (verify-full), a new certificate where one is missing (or on request), owner
+# and mode, and a check of the certificate in place.
 - name: Folder for certificate and key
   ansible.builtin.file:
     path: /etc/postgresql/ssl
@@ -9,22 +10,6 @@
     owner: postgres
     group: postgres
     mode: "0700"
-
-- name: Server key, readable by postgres only
-  ansible.builtin.file:
-    path: /etc/postgresql/ssl/server.key
-    state: file
-    owner: postgres
-    group: postgres
-    mode: "0600"
-
-- name: Server certificate
-  ansible.builtin.file:
-    path: /etc/postgresql/ssl/server.crt
-    state: file
-    owner: postgres
-    group: postgres
-    mode: "0644"
 
 - name: Folder ~/.postgresql of postgres, libpq looks for the CA there
   ansible.builtin.file:
@@ -42,6 +27,44 @@
     group: postgres
     mode: "0644"
 
+- name: Key and certificate in place?
+  ansible.builtin.stat:
+    path: "/etc/postgresql/ssl/{{ item }}"
+  loop: [server.key, server.crt]
+  register: tls_files
+
+- name: New certificate (new server, or -e tls_issue=true)
+  ansible.builtin.include_tasks: issue.yml
+  when:
+    - tls_issue | bool or not (tls_files.results | map(attribute='stat.exists') | min)
+    - not ansible_check_mode
+
+- name: Check mode, a new certificate would be issued
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} would get a new key or certificate"
+  changed_when: true
+  when:
+    - tls_issue | bool or not (tls_files.results | map(attribute='stat.exists') | min)
+    - ansible_check_mode
+
+- name: Server key, readable by postgres only
+  ansible.builtin.file:
+    path: /etc/postgresql/ssl/server.key
+    state: file
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  when: not ansible_check_mode or tls_files.results[0].stat.exists
+
+- name: Server certificate
+  ansible.builtin.file:
+    path: /etc/postgresql/ssl/server.crt
+    state: file
+    owner: postgres
+    group: postgres
+    mode: "0644"
+  when: not ansible_check_mode or tls_files.results[1].stat.exists
+
 - name: Check the certificate (CA, key, private address, remaining validity)
   ansible.builtin.shell:
     cmd: |
@@ -55,9 +78,11 @@
   register: tls_check
   changed_when: false
   check_mode: false
+  when: not ansible_check_mode or (tls_files.results | map(attribute='stat.exists') | min)
 
 - name: The certificate fits
   ansible.builtin.assert:
     that: tls_check.stdout_lines == ['ca_ok', 'key_ok', 'ip_ok', 'days_ok']
     fail_msg: "server.crt on {{ inventory_hostname }}: {{ tls_check.stdout_lines }}, expected ca_ok, key_ok, ip_ok, days_ok"
     quiet: true
+  when: tls_check is not skipped

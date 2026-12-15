@@ -1,3 +1,9 @@
 ---
 # The certificate must stay valid at least this long, otherwise the check fails
 tls_min_days: 30
+# Validity of a new server certificate
+tls_valid_days: 730
+# Bitwarden entry (secure note) with the key of the lab CA (the name only)
+tls_ca_item: CA-Key pg-homelab
+# true issues a new certificate although the current one is fine (-e tls_issue=true)
+tls_issue: false

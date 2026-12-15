@@ -53,7 +53,13 @@ ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit
                          nach ansible/snapshot/ (Geheimnisse geschwärzt, Adressen
                          maskiert, nicht im Repository); ca_to_bitwarden.yml legt
                          den Schlüssel der Lab-CA einmalig als sichere Notiz in
-                         Bitwarden an. Geheime Dateien auf den Servern (.pgpass,
+                         Bitwarden an, ca_offline.yml prüft die Kopie mit einer
+                         Probesignatur und löscht danach (nur nach Eingabe von
+                         DELETE) die privaten Schlüssel auf pg1. Neue
+                         Serverzertifikate stellt die Rolle tls aus: Schlüssel
+                         auf dem Server, Signatur auf dem Mac mit dem CA-Schlüssel
+                         aus Bitwarden (-e tls_issue=true erzwingt ein neues).
+                         Geheime Dateien auf den Servern (.pgpass,
                          cipher.conf, Bot-Token) schreibt die Rolle secret_file
                          über stdin, ohne Diff und ohne Temp-Datei auf dem Mac
 system/                  Grundsystem für Ansible (8.2): SSH-Härtung, öffentlicher

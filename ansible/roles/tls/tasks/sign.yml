@@ -1,0 +1,20 @@
+---
+# Signs a certificate request with the lab CA, on the Mac (8.2). The CA key comes
+# from Bitwarden into memory; pipelining keeps it out of temporary files.
+# In: tls_csr_pem. Out: tls_signed_pem.
+- name: Signature by the lab CA (on the Mac, CA key from Bitwarden)
+  community.crypto.x509_certificate_pipe:
+    provider: ownca
+    csr_content: "{{ tls_csr_pem }}"
+    ownca_content: "{{ lookup('ansible.builtin.file', homelab_config ~ '/tls/homelab-ca.crt') }}"
+    ownca_privatekey_content: "{{ lookup('community.general.bitwarden', tls_ca_item, field='notes', result_count=1) | first }}"
+    ownca_not_before: "-1h"
+    ownca_not_after: "+{{ tls_valid_days }}d"
+  delegate_to: localhost
+  become: false
+  register: tls_signed
+  no_log: true
+
+- name: Signed certificate (public)
+  ansible.builtin.set_fact:
+    tls_signed_pem: "{{ tls_signed.certificate }}"

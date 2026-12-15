@@ -1,0 +1,114 @@
+---
+# Read-only inventory for 8.2: compares the files in homelab-config with the
+# servers (owner, mode, content) and shows timers and the drop guard. Changes
+# nothing. Run on the Mac in this directory with an unlocked Bitwarden CLI:
+#   ansible-playbook inventory_check.yml
+- name: Compare homelab-config with the servers (read-only)
+  hosts: all
+  gather_facts: false
+  vars:
+    repo: "{{ playbook_dir }}/.."
+    files:
+      pg1:
+        - {src: pg1/pgbackrest-metrics.sh, dest: /usr/local/bin/pgbackrest-metrics.sh}
+        - {src: pg1/pgbackrest-metrics.service, dest: /etc/systemd/system/pgbackrest-metrics.service}
+        - {src: pg1/pgbackrest-metrics.timer, dest: /etc/systemd/system/pgbackrest-metrics.timer}
+      pg2:
+        - {src: pg2/login-gate-probe.sh, dest: /usr/local/bin/login-gate-probe.sh}
+        - {src: pg2/login-gate-probe.service, dest: /etc/systemd/system/login-gate-probe.service}
+        - {src: pg2/login-gate-probe.timer, dest: /etc/systemd/system/login-gate-probe.timer}
+        - {src: pg2/pg_service.conf, dest: /home/dba/.pg_service.conf}
+        - {src: prometheus/rules/homelab.yml, dest: /etc/prometheus/rules/homelab.yml}
+        - {src: alertmanager/homelab.tmpl, dest: /etc/prometheus/homelab.tmpl}
+        - {src: alertmanager/alertmanager.yml, dest: /etc/prometheus/alertmanager.yml, chat_id: true}
+        - {src: grafana/provisioning/homelab-dashboards.yml, dest: /etc/grafana/provisioning/dashboards/homelab.yml}
+        - {src: grafana/dashboards/homelab-overview.json, dest: /etc/grafana/dashboards/homelab/homelab-overview.json}
+        - {src: grafana/dashboards/homelab-database.json, dest: /etc/grafana/dashboards/homelab/homelab-database.json}
+        - {src: grafana/dashboards/homelab-os.json, dest: /etc/grafana/dashboards/homelab/homelab-os.json}
+    timers:
+      pg1: [pgbackrest-metrics.timer]
+      pg2: [login-gate-probe.timer]
+
+  pre_tasks:
+    - name: Fetch the sudo password of dba from Bitwarden, once per host
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
+      no_log: true
+
+  tasks:
+    - name: Checksums of the files in homelab-config (on the Mac)
+      ansible.builtin.stat:
+        path: "{{ repo }}/{{ item.src }}"
+      delegate_to: localhost
+      loop: "{{ files[inventory_hostname] }}"
+      loop_control:
+        label: "{{ item.src }}"
+      register: local
+
+    - name: Owner, mode and checksum on the server (sudo)
+      ansible.builtin.stat:
+        path: "{{ item.dest }}"
+      become: true
+      loop: "{{ files[inventory_hostname] }}"
+      loop_control:
+        label: "{{ item.dest }}"
+      register: remote
+
+    - name: Chat id on pg2, only to compare alertmanager.yml (never shown)
+      ansible.builtin.slurp:
+        src: /home/dba/telegram_chat_id
+      register: chat_id
+      no_log: true
+      when: inventory_hostname == 'pg2'
+
+    - name: Expected checksum of alertmanager.yml with the chat id (never shown)
+      ansible.builtin.set_fact:
+        alertmanager_expected: >-
+          {{ lookup('ansible.builtin.file', repo ~ '/alertmanager/alertmanager.yml', rstrip=false)
+             | regex_replace('(?m)(?<=chat_id: )CHAT_ID$', chat_id.content | b64decode | trim)
+             | hash('sha1') }}
+      no_log: true
+      when: inventory_hostname == 'pg2'
+
+    - name: Result per file
+      ansible.builtin.debug:
+        msg: >-
+          {{ (r.stat.pw_name ~ ':' ~ r.stat.gr_name ~ ' ' ~ r.stat.mode ~ ' | '
+              ~ ('same as repo' if r.stat.checksum == expected else 'DIFFERS from repo'))
+             if r.stat.exists else 'missing on the server' }}
+      vars:
+        l: "{{ item.0 }}"
+        r: "{{ item.1 }}"
+        expected: "{{ alertmanager_expected if (l.item.chat_id | default(false)) else l.stat.checksum }}"
+      loop: "{{ local.results | zip(remote.results) | list }}"
+      loop_control:
+        label: "{{ item.1.item.dest }}"
+
+    - name: Timers
+      ansible.builtin.command: systemctl show -p UnitFileState -p ActiveState {{ item }}
+      loop: "{{ timers[inventory_hostname] }}"
+      register: timer_state
+      changed_when: false
+      check_mode: false
+
+    - name: Result per timer
+      ansible.builtin.debug:
+        msg: "{{ item.stdout_lines | join(' ') }}"
+      loop: "{{ timer_state.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Drop guard in appdb (pg1)
+      ansible.builtin.command:
+        argv: [runuser, -u, postgres, --, psql, -XAtq, -d, appdb, -c,
+               "select format('%s %s %s', evtname, evtevent, evtenabled) from pg_event_trigger"]
+      become: true
+      register: guard
+      changed_when: false
+      check_mode: false
+      when: inventory_hostname == 'pg1'
+
+    - name: Result drop guard
+      ansible.builtin.debug:
+        msg: "{{ guard.stdout_lines | default(['none']) }}"
+      when: inventory_hostname == 'pg1'

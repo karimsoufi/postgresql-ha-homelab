@@ -30,5 +30,8 @@ pg2/pg_service.conf      libpq-Dienste appdb-rw und appdb-ro für dba auf pg2
                          gegen tote Verbindungen (Drill 3)
 ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit den
                          SSH-Namen pg1 und pg2. Geheimnisse holt Ansible zur Laufzeit
-                         aus Bitwarden (bw), nie aus einer Datei
+                         aus Bitwarden (bw), nie aus einer Datei; host_vars nennen nur
+                         die Namen der Einträge. inventory_check.yml vergleicht nur
+                         lesend die Dateien hier mit den Servern; site.yml spielt
+                         sie mit Rollen ein (zuerst immer --check --diff)
 .gitignore               hält Schlüssel, Vault-Dateien und lokalen Kram aus Git heraus

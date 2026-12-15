@@ -1,0 +1,2 @@
+# Bitwarden entry with the sudo password of dba on pg2 (the name only, never the password)
+become_item: "pg2 – dba (sudo)"

@@ -1,0 +1,47 @@
+---
+# Alert rules, Alertmanager and the Telegram message template (week 7 and the drills)
+- name: Folder for the alert rules
+  ansible.builtin.file:
+    path: /etc/prometheus/rules
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Alert rules, checked with promtool before they are installed
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/prometheus/rules/homelab.yml"
+    dest: /etc/prometheus/rules/homelab.yml
+    owner: root
+    group: root
+    mode: "0644"
+    validate: promtool check rules %s
+  notify: Reload prometheus
+
+- name: Message template for Telegram
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/alertmanager/homelab.tmpl"
+    dest: /etc/prometheus/homelab.tmpl
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload alertmanager
+
+- name: Chat id, stays on pg2 and is never shown
+  ansible.builtin.slurp:
+    src: /home/dba/telegram_chat_id
+  register: alerting_chat_id
+  no_log: true
+
+- name: Alertmanager configuration with the chat id, checked with amtool
+  ansible.builtin.copy:
+    content: >-
+      {{ lookup('ansible.builtin.file', homelab_config ~ '/alertmanager/alertmanager.yml', rstrip=false)
+         | regex_replace('(?m)(?<=chat_id: )CHAT_ID$', alerting_chat_id.content | b64decode | trim) }}
+    dest: /etc/prometheus/alertmanager.yml
+    owner: root
+    group: prometheus
+    mode: "0640"
+    validate: amtool check-config %s
+  diff: false
+  notify: Reload alertmanager

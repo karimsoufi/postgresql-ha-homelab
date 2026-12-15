@@ -1,0 +1,27 @@
+---
+# pgBackRest metrics for the node_exporter textfile collector (week 7)
+- name: Script that writes the metrics
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/pg1/pgbackrest-metrics.sh"
+    dest: /usr/local/bin/pgbackrest-metrics.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Service and timer
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/pg1/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - pgbackrest-metrics.service
+    - pgbackrest-metrics.timer
+  notify: Restart pgbackrest-metrics timer
+
+- name: Timer enabled and running
+  ansible.builtin.systemd_service:
+    name: pgbackrest-metrics.timer
+    enabled: true
+    state: started

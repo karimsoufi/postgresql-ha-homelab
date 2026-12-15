@@ -1,0 +1,35 @@
+---
+# Homelab (8.2): what already exists as files in homelab-config, as roles.
+# Check first, it must report no changes:  ansible-playbook site.yml --check --diff
+- name: Sudo password of dba from Bitwarden, once per host
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Fetch the sudo password of dba from Bitwarden
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
+      no_log: true
+
+- name: Backup metrics on the pgBackRest host
+  hosts: pgbackrest
+  gather_facts: false
+  become: true
+  roles:
+    - pgbackrest_metrics
+
+- name: Drop guard in appdb, applied on the primary only
+  hosts: postgres
+  gather_facts: false
+  become: true
+  roles:
+    - drop_guard
+
+- name: Monitoring host
+  hosts: monitoring
+  gather_facts: false
+  become: true
+  roles:
+    - login_gate_probe
+    - dba_pg_service
+    - alerting
+    - grafana_dashboards

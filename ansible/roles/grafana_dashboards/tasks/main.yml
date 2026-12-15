@@ -1,0 +1,30 @@
+---
+# Dashboards as code: Grafana reads them from files (week 7)
+- name: Folder for the homelab dashboards, readable for grafana only
+  ansible.builtin.file:
+    path: /etc/grafana/dashboards/homelab
+    state: directory
+    owner: root
+    group: grafana
+    mode: "0750"
+
+- name: Dashboards (Grafana picks up changes within 60 s)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/grafana/dashboards/{{ item }}"
+    dest: "/etc/grafana/dashboards/homelab/{{ item }}"
+    owner: root
+    group: grafana
+    mode: "0640"
+  loop:
+    - homelab-overview.json
+    - homelab-database.json
+    - homelab-os.json
+
+- name: Provisioning, tells Grafana where the dashboards are
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/grafana/provisioning/homelab-dashboards.yml"
+    dest: /etc/grafana/provisioning/dashboards/homelab.yml
+    owner: root
+    group: grafana
+    mode: "0640"
+  notify: Restart grafana

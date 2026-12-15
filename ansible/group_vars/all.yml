@@ -1,0 +1,7 @@
+# The sudo password comes from Bitwarden at run time and is never stored in a file.
+# Playbooks fetch it once per host in pre_tasks (set_fact, no_log); this lazy
+# fallback serves ad-hoc commands such as: ansible pg1 -b -a 'id -un'
+ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
+
+# The configuration files live next to this directory (single source of truth)
+homelab_config: "{{ playbook_dir }}/.."

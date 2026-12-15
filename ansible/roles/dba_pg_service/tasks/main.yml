@@ -1,0 +1,9 @@
+---
+# libpq services appdb-rw and appdb-ro for dba, with timeouts (Drill 3), no passwords
+- name: Service file for dba
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/pg2/pg_service.conf"
+    dest: /home/dba/.pg_service.conf
+    owner: dba
+    group: dba
+    mode: "0600"

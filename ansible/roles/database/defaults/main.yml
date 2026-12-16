@@ -1,0 +1,14 @@
+---
+# Migration role svc_migrate (Drill 6, 8.2). It logs in by peer as the system
+# user of the same name (role pg_host): sudo -u svc_migrate psql -d appdb on the
+# leader. No password, and pg_hba lets it in only over the local socket.
+database_migrate_connection_limit: 2
+
+# Session defaults, set with ALTER ROLE: a migration waits at most 5 s for a lock,
+# an open transaction without activity ends after 1 min (and rolls back), and
+# every session works as app_owner, so new objects belong to app_owner and get
+# its default privileges for app_rw and app_ro
+database_migrate_settings:
+  idle_in_transaction_session_timeout: 1min
+  lock_timeout: 5s
+  role: app_owner

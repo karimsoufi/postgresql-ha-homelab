@@ -43,3 +43,12 @@
   ansible.builtin.command: tune2fs -g postgres {{ pg_host_root_device.stdout }}
   when: "'(group postgres)' not in pg_host_tune2fs.stdout"
   changed_when: true
+
+- name: System user svc_migrate, logs in by peer as the database role of the same name
+  ansible.builtin.user:
+    name: svc_migrate
+    comment: migrations in appdb (8.2)
+    system: true
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false

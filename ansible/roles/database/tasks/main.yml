@@ -8,7 +8,18 @@
   changed_when: false
   check_mode: false
 
-- name: Current state (reserved connections, pg_stat_statements loaded, extension, schema public for prometheus)
+- name: Session defaults of svc_migrate, as PostgreSQL stores them and as statements
+  ansible.builtin.set_fact:
+    database_migrate_setconfig: "{{ database_migrate_pairs | map('join', '=') | list }}"
+    database_migrate_alter: >-
+      {{ database_migrate_pairs | map('join', " = '") | map('regex_replace', '$', "'")
+         | map('regex_replace', '^', 'alter role svc_migrate set ') | list }}
+  vars:
+    database_migrate_pairs: >-
+      {{ database_migrate_settings | dict2items | map(attribute='key')
+         | zip(database_migrate_settings | dict2items | map(attribute='value')) | list }}
+
+- name: Current state of everything this role manages, as JSON
   ansible.builtin.command:
     argv:
       - runuser
@@ -19,26 +30,53 @@
       - -XAtq
       - -d
       - appdb
-      - -F
-      - " "
       - -c
       - >-
-        select pg_has_role('prometheus', 'pg_use_reserved_connections', 'member'),
-        current_setting('shared_preload_libraries') ~ '\mpg_stat_statements\M',
-        exists (select from pg_extension where extname = 'pg_stat_statements'),
-        has_schema_privilege('prometheus', 'public', 'USAGE')
+        select json_build_object(
+        'reserved', pg_has_role('prometheus', 'pg_use_reserved_connections', 'member'),
+        'pgss_loaded', current_setting('shared_preload_libraries') ~ '\mpg_stat_statements\M',
+        'pgss_extension', exists (select from pg_extension where extname = 'pg_stat_statements'),
+        'prometheus_public', has_schema_privilege('prometheus', 'public', 'USAGE'),
+        'migrate_role', exists (select from pg_roles where rolname = 'svc_migrate'),
+        'migrate_attributes', exists (select from pg_roles where rolname = 'svc_migrate'
+        and rolcanlogin and rolconnlimit = {{ database_migrate_connection_limit | int }}
+        and not (rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls)),
+        'migrate_member', exists (select from pg_auth_members m join pg_roles r on r.oid = m.member
+        where r.rolname = 'svc_migrate' and m.roleid = 'app_owner'::regrole),
+        'migrate_connect', exists (select from pg_database d, aclexplode(d.datacl) a
+        where d.datname = 'appdb' and a.privilege_type = 'CONNECT'
+        and a.grantee = (select oid from pg_roles where rolname = 'svc_migrate')),
+        'migrate_settings', coalesce((select array(select unnest(s.setconfig) order by 1)
+        from pg_db_role_setting s join pg_roles r on r.oid = s.setrole
+        where r.rolname = 'svc_migrate' and s.setdatabase = 0), '{}')
+        = array(select unnest(array['{{ database_migrate_setconfig | join("', '") }}']) order by 1))
   register: database_state
   changed_when: false
   check_mode: false
   when: database_primary.stdout == 't'
 
+- name: Current state by name
+  ansible.builtin.set_fact:
+    database_is: "{{ database_state.stdout | from_json }}"
+  when: database_primary.stdout == 't'
+
 - name: Actions that are due
   ansible.builtin.set_fact:
     database_todo: >-
-      {{ ([] if database_primary.stdout != 't' else
-          (['grant pg_use_reserved_connections to prometheus'] if database_state.stdout.split()[0] == 'f' else [])
-          + (['create extension pg_stat_statements'] if database_state.stdout.split()[1:3] == ['t', 'f'] else [])
-          + (['grant usage on schema public to prometheus'] if database_state.stdout.split()[3] == 'f' else [])) }}
+      {{ [] if database_primary.stdout != 't' else
+         (['grant pg_use_reserved_connections to prometheus'] if not database_is.reserved else [])
+         + (['create extension pg_stat_statements']
+            if database_is.pgss_loaded and not database_is.pgss_extension else [])
+         + (['grant usage on schema public to prometheus'] if not database_is.prometheus_public else [])
+         + (['create role svc_migrate login connection limit ' ~ database_migrate_connection_limit]
+            if not database_is.migrate_role else
+            (['alter role svc_migrate login nosuperuser nocreatedb nocreaterole noreplication'
+              ~ ' nobypassrls connection limit ' ~ database_migrate_connection_limit]
+             if not database_is.migrate_attributes else []))
+         + (['grant app_owner to svc_migrate'] if not database_is.migrate_member else [])
+         + (['grant connect on database appdb to svc_migrate'] if not database_is.migrate_connect else [])
+         + ((['alter role svc_migrate reset all'] + database_migrate_alter)
+            if not database_is.migrate_settings else []) }}
 
 - name: Check mode, would run in appdb
   ansible.builtin.debug:
@@ -49,8 +87,9 @@
 # Schema public in appdb is closed to PUBLIC (week 3); the exporter needs it for the
 # view pg_stat_statements that lives there. This also reaches pgstattuple (week 4),
 # which prometheus may run anyway through pg_monitor; its statement_timeout of 5s
-# ends such a scan.
-- name: Run in appdb (grants for the exporter, pg_stat_statements once it is loaded)
+# ends such a scan. svc_migrate gets its session defaults only through
+# ALTER ROLE, so they apply from the next login on.
+- name: Run in appdb (grants, pg_stat_statements once it is loaded, svc_migrate)
   ansible.builtin.command:
     argv: [runuser, -u, postgres, --, psql, -XAtq, -v, ON_ERROR_STOP=1, -d, appdb, -c, "{{ item }}"]
   loop: "{{ database_todo }}"
@@ -60,4 +99,4 @@
 - name: The extension waits for the restart
   ansible.builtin.debug:
     msg: shared_preload_libraries has no pg_stat_statements yet, the extension follows after the restart
-  when: database_primary.stdout == 't' and database_state.stdout.split()[1] == 'f'
+  when: database_primary.stdout == 't' and not database_is.pgss_loaded

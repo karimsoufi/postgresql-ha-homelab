@@ -19,8 +19,9 @@ patroni/dcs.yml          DCS-Konfiguration des Clusters 18-main, die Quelle für
                          Probelauf und spielt ihn mit patronictl edit-config
                          --replace ein. Einstellungen mit Neustart stehen danach
                          auf pending restart; Ansible startet nichts neu
-postgresql/              start.conf (manual: Patroni startet PostgreSQL) und die
-                         Einstellungen in conf.d, vorerst je Server eine Datei
+postgresql/              start.conf (manual: Patroni startet PostgreSQL) und je
+                         Server die Einstellungen in conf.d, gleich aufgebaut: nur,
+                         was Patroni nicht selbst setzt; pg1 zusätzlich mit Archiv
 pgbackrest/              pgBackRest auf pg1: pgbackrest.conf ohne Passphrase, Units
                          für Sicherungen und Prüfung, Prüfskript
 prometheus/              prometheus.yml (Ziele über das private Netz) und die
@@ -64,11 +65,15 @@ ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit
                          Geheime Dateien auf den Servern (.pgpass,
                          cipher.conf, Bot-Token) schreibt die Rolle secret_file
                          über stdin, ohne Diff und ohne Temp-Datei auf dem Mac.
-                         Die Rolle database legt Rechte und Erweiterungen in
-                         PostgreSQL an, nur auf dem Primary
+                         Die Rolle database legt Rechte, Erweiterungen und die
+                         Migrationsrolle svc_migrate in PostgreSQL an, nur auf dem
+                         Primary; pg_host legt den gleichnamigen Systembenutzer an
+                         (Anmeldung per peer, ohne Passwort)
 runbooks/                Abläufe von Hand mit Erwartung je Schritt:
                          rolling-restart.md startet beide Server nacheinander neu
-                         (Pause, Switchover, Differenzsicherung), erprobt 15.12.
+                         (Pause, Switchover, Differenzsicherung), erprobt 15.12.;
+                         migration.md ändert das Schema app als svc_migrate,
+                         migration-probe.sh prüft die Rolle (Timeouts, Eigentümer)
 system/                  Grundsystem für Ansible (8.2): SSH-Härtung, öffentlicher
                          Schlüssel von dba, automatische Updates, PGDG-Quelle,
                          needrestart-Ausnahme für Patroni, privates Netz (netplan)

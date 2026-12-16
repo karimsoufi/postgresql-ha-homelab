@@ -1,0 +1,6 @@
+---
+# So that a fresh server shuts root out right after the bootstrap
+- name: Reload ssh
+  ansible.builtin.systemd_service:
+    name: ssh
+    state: reloaded

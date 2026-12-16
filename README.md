@@ -21,7 +21,10 @@ patroni/dcs.yml          DCS-Konfiguration des Clusters 18-main, die Quelle für
                          auf pending restart; Ansible startet nichts neu
 postgresql/              start.conf (manual: Patroni startet PostgreSQL) und je
                          Server die Einstellungen in conf.d, gleich aufgebaut: nur,
-                         was Patroni nicht selbst setzt; pg1 zusätzlich mit Archiv
+                         was Patroni nicht selbst setzt; pg1 zusätzlich mit Archiv.
+                         Dazu Debians Dateien des Clusters, wie pg_createcluster sie
+                         schrieb (postgresql.base.conf mit include_dir 'conf.d',
+                         pg_ctl.conf, environment, pg_ident.conf)
 pgbackrest/              pgBackRest auf pg1: pgbackrest.conf ohne Passphrase, Units
                          für Sicherungen und Prüfung, Prüfskript
 prometheus/              prometheus.yml (Ziele über das private Netz) und die
@@ -51,7 +54,10 @@ ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit
                          Argumente (auch Geheimnisse) landen in keiner Temp-Datei.
                          inventory_check.yml vergleicht nur lesend die Dateien
                          hier mit den Servern; site.yml spielt sie mit Rollen ein
-                         (zuerst immer --check --diff); snapshot_base.yml und
+                         (zuerst immer --check --diff); bootstrap.yml richtet einen
+                         frischen Server als root ein (Grundsystem, dba mit dem
+                         sudo-Passwort aus Bitwarden), danach läuft site.yml als
+                         dba; snapshot_base.yml und
                          snapshot_pg.yml lesen Grundsystem und PostgreSQL-Stack
                          nach ansible/snapshot/ (Geheimnisse geschwärzt, Adressen
                          maskiert, nicht im Repository); ca_to_bitwarden.yml legt
@@ -75,7 +81,8 @@ runbooks/                Abläufe von Hand mit Erwartung je Schritt:
                          rolling-restart.md startet beide Server nacheinander neu
                          (Pause, Switchover, Differenzsicherung), erprobt 15.12.;
                          migration.md ändert das Schema app als svc_migrate,
-                         migration-probe.sh prüft die Rolle (Timeouts, Eigentümer)
+                         migration-probe.sh prüft die Rolle (Timeouts, Eigentümer);
+                         rebuild-pg1.md löscht pg1 und baut ihn mit Ansible neu auf
 system/                  Grundsystem für Ansible (8.2): SSH-Härtung, öffentlicher
                          Schlüssel von dba, automatische Updates, PGDG-Quelle,
                          needrestart-Ausnahme für Patroni, privates Netz (netplan)

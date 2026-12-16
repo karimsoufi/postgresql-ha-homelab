@@ -7,12 +7,48 @@
     state: present
   tags: packages
 
+# No cluster is created on installation (pg_host); on a fresh server Patroni
+# clones the data from the leader, the folders and Debian's files come from here
+- name: Folders of the cluster 18/main
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0755"
+  loop:
+    - /etc/postgresql/18
+    - /etc/postgresql/18/main
+    - /var/lib/postgresql/18
+
 - name: Patroni starts PostgreSQL, Debian must not (start.conf manual)
   ansible.builtin.copy:
     src: "{{ homelab_config }}/postgresql/start.conf"
     dest: /etc/postgresql/18/main/start.conf
+    owner: postgres
+    group: postgres
     mode: "0644"
   notify: Reload systemd for PostgreSQL
+
+# As pg_createcluster wrote them in week 3. postgresql.base.conf carries
+# include_dir = 'conf.d'; Patroni writes postgresql.conf (include of the base) and
+# pg_hba.conf. Ubuntu's Patroni keeps its *.backup copies next to them, not in
+# the data directory, so a clone would not bring them along.
+- name: Debian's files of the cluster 18/main
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/postgresql/{{ item.name }}"
+    dest: "/etc/postgresql/18/main/{{ item.name }}"
+    owner: postgres
+    group: postgres
+    mode: "{{ item.mode }}"
+  loop:
+    - {name: postgresql.base.conf, mode: "0644"}
+    - {name: pg_ctl.conf, mode: "0644"}
+    - {name: environment, mode: "0644"}
+    - {name: pg_ident.conf, mode: "0640"}
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Reload PostgreSQL
 
 - name: Folder conf.d
   ansible.builtin.file:

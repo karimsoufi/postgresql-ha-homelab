@@ -1,0 +1,6 @@
+---
+# postgres keeps the numbers it has had on both servers since week 3: the
+# pgBackRest repository on the volume belongs to 100:108, also after pg1 is
+# rebuilt (8.2, step 5). They are set before postgresql-common creates the user.
+pg_host_postgres_uid: 100
+pg_host_postgres_gid: 108

@@ -20,6 +20,7 @@
     group: root
     mode: "0644"
     validate: /usr/sbin/sshd -t -f %s
+  notify: Reload ssh
 
 - name: Security updates every day (unattended-upgrades)
   ansible.builtin.copy:
@@ -63,6 +64,20 @@
     groups: [adm, sudo, users]
     append: true
     shell: /bin/bash
+
+- name: Has dba a password for sudo? (P = yes; L or NP on a fresh server)
+  ansible.builtin.command: passwd -S dba
+  register: base_dba_password
+  changed_when: false
+  check_mode: false
+
+- name: Sudo password of dba from Bitwarden, only if it has none (stdin, no file)
+  ansible.builtin.command:
+    cmd: chpasswd
+    stdin: "dba:{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
+  no_log: true
+  changed_when: true
+  when: base_dba_password.stdout.split()[1] != 'P'
 
 - name: SSH key of dba (the public key from the Mac)
   ansible.posix.authorized_key:

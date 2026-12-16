@@ -1,0 +1,12 @@
+---
+# First contact with a fresh server (8.2, step 5), as root with the key that
+# Hetzner puts in at creation. Only the base system: user dba with its sudo
+# password from Bitwarden, the SSH key, the hardening (afterwards root may no
+# longer log in), firewall, private network, cloud-init off. Then site.yml as dba.
+#   ansible-playbook bootstrap.yml --limit pg1
+- name: Base system on a fresh server, as root
+  hosts: all
+  gather_facts: false
+  remote_user: root
+  roles:
+    - base

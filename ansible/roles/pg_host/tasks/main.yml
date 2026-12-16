@@ -1,5 +1,21 @@
 ---
 # Everything a PostgreSQL server needs below PostgreSQL itself (8.2, step 3)
+- name: Group postgres with its number from before (the repository on the volume)
+  ansible.builtin.group:
+    name: postgres
+    gid: "{{ pg_host_postgres_gid }}"
+    system: true
+
+- name: User postgres with its number from before, created ahead of postgresql-common
+  ansible.builtin.user:
+    name: postgres
+    uid: "{{ pg_host_postgres_uid }}"
+    group: postgres
+    system: true
+    home: /var/lib/postgresql
+    shell: /bin/bash
+    create_home: false
+
 - name: Package postgresql-common, brings the key of the PostgreSQL repository
   ansible.builtin.apt:
     name: postgresql-common
@@ -18,6 +34,10 @@
     owner: root
     group: root
     mode: "0644"
+  notify: Update package lists
+
+- name: Package lists with PGDG right away (on a fresh server, before postgresql-18)
+  ansible.builtin.meta: flush_handlers
 
 - name: Needrestart never restarts Patroni on its own
   ansible.builtin.copy:

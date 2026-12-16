@@ -64,6 +64,15 @@
     enabled: true
     state: started
 
+- name: PostgreSQL accepts connections (on a fresh server Patroni clones from the leader first)
+  ansible.builtin.command: pg_isready -q -h /var/run/postgresql
+  register: patroni_pg_ready
+  until: patroni_pg_ready.rc == 0
+  retries: 60
+  delay: 10
+  changed_when: false
+  when: not ansible_check_mode
+
 - name: DCS configuration as stored in etcd
   ansible.builtin.command: patronictl -c /etc/patroni/18-main.yml show-config
   register: patroni_dcs

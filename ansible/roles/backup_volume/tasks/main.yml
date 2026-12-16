@@ -9,3 +9,17 @@
     dump: "0"
     passno: "2"
     state: mounted
+
+- name: What lies on the backup volume besides the expected folders
+  ansible.builtin.find:
+    paths: /mnt/backup
+    file_type: any
+    hidden: true
+    excludes: "{{ backup_volume_expected }}"
+  register: backup_volume_foreign
+
+- name: Only the repository belongs on /mnt/backup (Drill 2), report anything else
+  ansible.builtin.debug:
+    msg: "unexpected on /mnt/backup: {{ backup_volume_foreign.files | map(attribute='path') | sort | join(', ') }}"
+  changed_when: true
+  when: backup_volume_foreign.matched > 0

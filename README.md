@@ -68,7 +68,9 @@ ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit
                          Die Rolle database legt Rechte, Erweiterungen und die
                          Migrationsrolle svc_migrate in PostgreSQL an, nur auf dem
                          Primary; pg_host legt den gleichnamigen Systembenutzer an
-                         (Anmeldung per peer, ohne Passwort)
+                         (Anmeldung per peer, ohne Passwort). backup_volume meldet
+                         bei jedem Lauf, was auf /mnt/backup außer dem Repository
+                         liegt (Drill 2)
 runbooks/                Abläufe von Hand mit Erwartung je Schritt:
                          rolling-restart.md startet beide Server nacheinander neu
                          (Pause, Switchover, Differenzsicherung), erprobt 15.12.;

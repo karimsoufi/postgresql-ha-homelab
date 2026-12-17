@@ -10,6 +10,20 @@
     passno: "2"
     state: mounted
 
+- name: Repository on the volume
+  ansible.builtin.stat:
+    path: /mnt/backup/pgbackrest
+  register: backup_volume_repo
+
+- name: Repository belongs to postgres by name (after a rebuild the numbers can differ)
+  ansible.builtin.file:
+    path: /mnt/backup/pgbackrest
+    state: directory
+    owner: postgres
+    group: postgres
+    recurse: true
+  when: backup_volume_repo.stat.isdir | default(false)
+
 - name: What lies on the backup volume besides the expected folders
   ansible.builtin.find:
     paths: /mnt/backup

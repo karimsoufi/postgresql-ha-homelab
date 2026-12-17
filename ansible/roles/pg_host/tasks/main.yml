@@ -1,15 +1,13 @@
 ---
 # Everything a PostgreSQL server needs below PostgreSQL itself (8.2, step 3)
-- name: Group postgres with its number from before (the repository on the volume)
+- name: Group postgres, created ahead of postgresql-common
   ansible.builtin.group:
     name: postgres
-    gid: "{{ pg_host_postgres_gid }}"
     system: true
 
-- name: User postgres with its number from before, created ahead of postgresql-common
+- name: User postgres, created ahead of postgresql-common (numbers as the image leaves them free)
   ansible.builtin.user:
     name: postgres
-    uid: "{{ pg_host_postgres_uid }}"
     group: postgres
     system: true
     home: /var/lib/postgresql

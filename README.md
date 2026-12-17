@@ -82,7 +82,8 @@ runbooks/                Abläufe von Hand mit Erwartung je Schritt:
                          (Pause, Switchover, Differenzsicherung), erprobt 15.12.;
                          migration.md ändert das Schema app als svc_migrate,
                          migration-probe.sh prüft die Rolle (Timeouts, Eigentümer);
-                         rebuild-pg1.md löscht pg1 und baut ihn mit Ansible neu auf
+                         rebuild-pg1.md setzt pg1 frisch auf (Rebuild) und baut ihn
+                         mit Ansible neu auf
 system/                  Grundsystem für Ansible (8.2): SSH-Härtung, öffentlicher
                          Schlüssel von dba, automatische Updates, PGDG-Quelle,
                          needrestart-Ausnahme für Patroni, privates Netz (netplan)

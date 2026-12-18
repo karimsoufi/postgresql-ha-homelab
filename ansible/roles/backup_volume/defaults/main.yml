@@ -1,9 +1,8 @@
 ---
-# Top level of /mnt/backup: the pgBackRest repository, lost+found of ext4 and the
-# backup of /etc/ssh from week 2 (2.3: host keys of pg1, root only, kept for the
-# rebuild of pg1). Anything else is reported: in Drill 2 a manual dump filled the
-# volume and stopped the WAL archive.
+# Top level of /mnt/backup: the pgBackRest repository and lost+found of ext4.
+# Anything else is reported: in Drill 2 a manual dump filled the volume and
+# stopped the WAL archive. The backup of /etc/ssh from week 2 (etc-ssh, host keys
+# of the old pg1) was deleted on 18.12., after the rebuild.
 backup_volume_expected:
   - pgbackrest
   - lost+found
-  - etc-ssh

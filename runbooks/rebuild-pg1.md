@@ -155,8 +155,13 @@ Dann gilt zusätzlich:
   SSH-Key, Firewall und Labels, dann das Volume ohne Automount anhängen. Die private
   Adresse vergibt Hetzner selbst; Schritt 10 prüft, dass es 10.0.0.2 ist.
 
-## Später (8.4)
+## Danach
 
-- Den Hetzner-Snapshot des alten pg1 löschen.
-- `/mnt/backup/etc-ssh` enthält die Host-Schlüssel des alten pg1 und wird nicht mehr
-  gebraucht.
+- Den Snapshot erst löschen, wenn nichts mehr darin fehlt. Was Ansible nicht kennt,
+  liegt vor allem im Home von dba. Prüfen mit einem temporären Server aus dem
+  Snapshot: ohne privates Netz, mit Firewall, im Rescue-System (linux64) `/dev/sda1`
+  nur lesend einhängen (`mount -o ro /dev/sda1 /mnt`), mit dem Repository vergleichen
+  und Fehlendes mit `scp -p` holen. Danach temporären Server und Snapshot löschen.
+  Am 18.12. fehlten so drei Skripte aus Woche 2, jetzt in `scripts/`.
+- Ebenfalls am 18.12. gelöscht: `/mnt/backup/etc-ssh` mit den Host-Schlüsseln des
+  alten pg1 aus Woche 2.

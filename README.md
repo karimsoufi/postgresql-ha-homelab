@@ -46,7 +46,9 @@ pg2/                     Anmeldeprobe für node_exporter (Skript, Service, Timer
                          Passwortabfrage? Braucht die Lab-CA in /etc/homelab
 pg2/pg_service.conf      libpq-Dienste appdb-rw und appdb-ro für dba auf pg2
                          (~/.pg_service.conf, ohne Passwörter), mit Timeouts
-                         gegen tote Verbindungen (Drill 3)
+                         gegen tote Verbindungen (Drill 3). Für verify-full legt
+                         die Rolle dba_pg_service die Lab-CA als
+                         ~/.postgresql/root.crt dazu
 ansible/                 Ansible auf dem Mac (8.2): ansible.cfg und Inventar mit den
                          SSH-Namen pg1 und pg2. Geheimnisse holt Ansible zur Laufzeit
                          aus Bitwarden (bw), nie aus einer Datei; host_vars nennen nur

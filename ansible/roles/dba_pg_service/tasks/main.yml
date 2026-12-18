@@ -1,5 +1,6 @@
 ---
-# libpq services appdb-rw and appdb-ro for dba, with timeouts (Drill 3), no passwords
+# libpq services appdb-rw and appdb-ro for dba, with timeouts (Drill 3), no passwords.
+# sslmode=verify-full needs the lab CA where libpq looks for it: ~/.postgresql/root.crt
 - name: Service file for dba
   ansible.builtin.copy:
     src: "{{ homelab_config }}/pg2/pg_service.conf"
@@ -7,3 +8,19 @@
     owner: dba
     group: dba
     mode: "0600"
+
+- name: Folder ~/.postgresql of dba, libpq looks for the CA there
+  ansible.builtin.file:
+    path: /home/dba/.postgresql
+    state: directory
+    owner: dba
+    group: dba
+    mode: "0700"
+
+- name: Lab CA for verify-full (services appdb-rw and appdb-ro)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/tls/homelab-ca.crt"
+    dest: /home/dba/.postgresql/root.crt
+    owner: dba
+    group: dba
+    mode: "0644"

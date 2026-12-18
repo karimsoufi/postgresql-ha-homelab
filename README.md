@@ -84,6 +84,12 @@ runbooks/                Abläufe von Hand mit Erwartung je Schritt:
                          migration-probe.sh prüft die Rolle (Timeouts, Eigentümer);
                          rebuild-pg1.md setzt pg1 frisch auf (Rebuild) und baut ihn
                          mit Ansible neu auf
+scripts/                 Shell-Skripte aus Woche 2, am 18.12. aus dem Snapshot des
+                         alten pg1 gerettet: largest-files.sh (größte Dateien unter
+                         einem Pfad), backup-dir.sh (Archiv mit Zeitstempel und
+                         Rotation, ein trap entfernt halbe Archive), verify-week2.sh
+                         (Selbsttest der Punkte aus Woche 2, erwartet backup-dir.sh in
+                         ~/bin). Auf dem neuen pg1 nicht installiert
 system/                  Grundsystem für Ansible (8.2): SSH-Härtung, öffentlicher
                          Schlüssel von dba, automatische Updates, PGDG-Quelle,
                          needrestart-Ausnahme für Patroni, privates Netz (netplan)

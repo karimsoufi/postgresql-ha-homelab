@@ -64,8 +64,12 @@ flowchart TB
   checks every minute that the application roles still get through to the password prompt.
 - **TLS:** a private lab CA. Clients, replication and `pg_rewind` connect with `verify-full`; the CA
   key is kept offline in Bitwarden, server keys never leave their server.
-- **Automation:** Ansible runs on the Mac with one role per building block (20 roles). Secrets are
+- **Automation:** Ansible runs on the Mac with one role per building block (21 roles). Secrets are
   read from Bitwarden at run time and are never stored in a file.
+- **Updates:** unattended-upgrades installs security updates every day. Packages from universe
+  (etcd, Prometheus, Alertmanager, the exporters) get theirs through Ubuntu Pro (free personal
+  subscription, esm-apps). etcd is left out and updated by hand with Patroni paused, because it
+  holds the leader lock.
 
 ## Why it is built this way
 
@@ -139,7 +143,6 @@ was then tested against the same fault, in the other two with rule tests and pro
   for that period.
 - **No load tests** beyond the synthetic load of the drills.
 - **etcd and the Patroni REST API without TLS, Patroni without a watchdog.**
-- **Security updates for etcd** come only through Ubuntu Pro (ESM Apps); that decision is open.
 
 ## Repository layout
 
@@ -153,7 +156,7 @@ was then tested against the same fault, in the other two with rule tests and pro
 | `alertmanager/` | delivery to Telegram and the message template (the chat id is a placeholder) |
 | `grafana/` | three dashboards, provisioning and the package source |
 | `pg1/`, `pg2/` | server-specific pieces: backup metrics, disk check, drop guard (pg1); login probe and libpq services (pg2) |
-| `runbooks/` | step-by-step procedures with an expected result per step: rebuild of pg1, rolling restart, schema migration |
+| `runbooks/` | step-by-step procedures with an expected result per step: rebuild of pg1, rolling restart, schema migration, etcd update |
 | `scripts/` | shell scripts from week 2 |
 | `system/`, `systemd/` | SSH hardening, package sources, private network; drop-ins for Patroni, the exporters, etcd and Grafana |
 | `tls/homelab-ca.crt` | certificate of the lab CA (public); its key is not here |
@@ -178,8 +181,8 @@ from an empty system.
 ## Security
 
 - No passwords, keys or tokens in this repository. The pgBackRest passphrase, the database
-  passwords, the Telegram bot token and the CA key live in Bitwarden; Ansible writes secret files
-  to the servers through stdin, without temporary files.
+  passwords, the Telegram bot token, the Ubuntu Pro token and the CA key live in Bitwarden;
+  Ansible writes secret files to the servers through stdin, without temporary files.
 - Only private addresses appear here; public IP addresses are left out.
 - Commits use a GitHub noreply address.
 

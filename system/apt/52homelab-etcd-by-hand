@@ -1,0 +1,7 @@
+// etcd holds the leader lock of Patroni and runs as a single member on pg2.
+// Updates of etcd come by hand with Patroni paused (runbooks/etcd-update.md),
+// never through unattended-upgrades. The entries are regular expressions.
+Unattended-Upgrade::Package-Blacklist {
+    "etcd-server$";
+    "etcd-client$";
+};

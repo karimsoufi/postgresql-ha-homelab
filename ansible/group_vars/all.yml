@@ -21,3 +21,7 @@ base_packages:
   - rsync
   - acl
 private_interface: enp7s0
+
+# Ubuntu Pro (free personal subscription): name of the Bitwarden entry with the
+# token in its password field; the token itself never goes into a file
+ubuntu_pro_item: "Ubuntu Pro Token"

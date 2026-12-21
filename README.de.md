@@ -67,8 +67,12 @@ flowchart TB
 - **TLS:** eine eigene Lab-CA. Clients, Replikation und `pg_rewind` verbinden sich mit
   `verify-full`; der CA-Schlüssel liegt offline in Bitwarden, Serverschlüssel verlassen ihren
   Server nie.
-- **Automatisierung:** Ansible läuft auf dem Mac, mit einer Rolle je Baustein (20 Rollen).
+- **Automatisierung:** Ansible läuft auf dem Mac, mit einer Rolle je Baustein (21 Rollen).
   Geheimnisse liest Ansible zur Laufzeit aus Bitwarden, nie aus einer Datei.
+- **Updates:** unattended-upgrades spielt jeden Tag Sicherheitsupdates ein. Pakete aus universe
+  (etcd, Prometheus, Alertmanager, die Exporter) bekommen ihre über Ubuntu Pro (kostenloses
+  persönliches Abo, esm-apps). etcd ist ausgenommen und wird von Hand aktualisiert, mit Patroni
+  im Pausemodus, denn es hält den Leader-Schlüssel.
 
 ## Warum so
 
@@ -144,8 +148,6 @@ Gegenmaßnahme danach mit derselben Störung geprüft, in den anderen beiden mit
   Point-in-Time-Recovery.
 - **Keine Lasttests** über die künstliche Last der Übungen hinaus.
 - **etcd und die REST-API von Patroni ohne TLS, Patroni ohne Watchdog.**
-- **Sicherheitsupdates für etcd** gibt es nur über Ubuntu Pro (ESM Apps); diese Entscheidung ist
-  offen.
 
 ## Aufbau des Repositorys
 
@@ -159,7 +161,7 @@ Gegenmaßnahme danach mit derselben Störung geprüft, in den anderen beiden mit
 | `alertmanager/` | Zustellung per Telegram und die Nachrichtenvorlage (die Chat-ID ist ein Platzhalter) |
 | `grafana/` | drei Dashboards, Provisioning und die Paketquelle |
 | `pg1/`, `pg2/` | Teile je Server: Messwerte zur Sicherung, Prüfung des freien Platzes, Löschschutz (pg1); Anmeldeprobe und libpq-Dienste (pg2) |
-| `runbooks/` | Abläufe von Hand mit Erwartung je Schritt: Neuaufbau von pg1, Neustart beider Server, Schemaänderung |
+| `runbooks/` | Abläufe von Hand mit Erwartung je Schritt: Neuaufbau von pg1, Neustart beider Server, Schemaänderung, Update von etcd |
 | `scripts/` | Shell-Skripte aus Woche 2 |
 | `system/`, `systemd/` | SSH-Härtung, Paketquellen, privates Netz; Drop-ins für Patroni, die Exporter, etcd und Grafana |
 | `tls/homelab-ca.crt` | Zertifikat der Lab-CA (öffentlich); ihr Schlüssel liegt nicht hier |
@@ -183,9 +185,10 @@ pg1 aus einem leeren System.
 
 ## Sicherheit
 
-- Keine Passwörter, Schlüssel oder Tokens in diesem Repository. Die Passphrase von pgBackRest, die
-  Datenbankpasswörter, der Bot-Token für Telegram und der CA-Schlüssel liegen in Bitwarden; Ansible
-  schreibt geheime Dateien über stdin auf die Server, ohne Temp-Dateien.
+- Keine Passwörter, Schlüssel oder Tokens in diesem Repository. Die Passphrase von pgBackRest,
+  die Datenbankpasswörter, der Bot-Token für Telegram, das Token für Ubuntu Pro und der
+  CA-Schlüssel liegen in Bitwarden; Ansible schreibt geheime Dateien über stdin auf die Server,
+  ohne Temp-Dateien.
 - Hier stehen nur private Adressen; öffentliche IP-Adressen sind weggelassen.
 - Commits laufen über eine noreply-Adresse von GitHub.
 

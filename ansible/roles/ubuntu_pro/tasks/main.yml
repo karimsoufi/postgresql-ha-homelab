@@ -1,0 +1,72 @@
+---
+# Ubuntu Pro, free personal subscription (decision 21.12.): security updates for the
+# universe packages (esm-apps: etcd, Prometheus, Alertmanager, the exporters) and for
+# main beyond 2031 (esm-infra). Livepatch stays off. The token comes from Bitwarden and
+# reaches `pro attach` as an attach config through stdin, never on the command line;
+# on the server only the machine token of pro remains (root only).
+# unattended-upgrades installs these updates as well, except etcd: it holds the leader
+# lock of Patroni and is updated by hand (runbooks/etcd-update.md).
+- name: Unattended-upgrades leaves etcd alone (before any update arrives)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/system/apt/52homelab-etcd-by-hand"
+    dest: /etc/apt/apt.conf.d/52homelab-etcd-by-hand
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Ubuntu Pro status
+  ansible.builtin.command: pro status --format json
+  register: ubuntu_pro_status
+  changed_when: false
+  check_mode: false
+
+- name: Check mode, would attach to Ubuntu Pro (esm-apps, esm-infra)
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} is not attached; a real run attaches it with the token from Bitwarden"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - not (ubuntu_pro_status.stdout | from_json).attached
+
+- name: Attach to Ubuntu Pro with esm-apps and esm-infra only (token through stdin)
+  ansible.builtin.command:
+    cmd: pro attach --attach-config -
+    stdin: |
+      token: {{ lookup('community.general.bitwarden', ubuntu_pro_item, field='password', result_count=1) | first }}
+      enable_services:
+        - esm-apps
+        - esm-infra
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - not (ubuntu_pro_status.stdout | from_json).attached
+  no_log: true
+
+- name: Ubuntu Pro status after attaching
+  ansible.builtin.command: pro status --format json
+  register: ubuntu_pro_after
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Attached, esm-apps and esm-infra enabled, livepatch not
+  ansible.builtin.assert:
+    that:
+      - (ubuntu_pro_after.stdout | from_json).attached
+      - "'esm-apps' in ubuntu_pro_enabled"
+      - "'esm-infra' in ubuntu_pro_enabled"
+      - "'livepatch' not in ubuntu_pro_enabled"
+    quiet: true
+  vars:
+    ubuntu_pro_enabled: "{{ (ubuntu_pro_after.stdout | from_json).services | selectattr('status', 'equalto', 'enabled') | map(attribute='name') | list }}"
+  when: not ansible_check_mode
+
+- name: News from Canonical in the output of apt?
+  ansible.builtin.command: pro config show apt_news
+  register: ubuntu_pro_news
+  changed_when: false
+  check_mode: false
+
+- name: No news from Canonical in the output of apt
+  ansible.builtin.command: pro config set apt_news=false
+  changed_when: true
+  when: "'false' not in (ubuntu_pro_news.stdout | lower)"

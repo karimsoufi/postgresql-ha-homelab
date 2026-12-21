@@ -17,6 +17,7 @@
   become: true
   roles:
     - base
+    - ubuntu_pro
 
 - name: PostgreSQL and what it needs, on the database servers
   hosts: postgres

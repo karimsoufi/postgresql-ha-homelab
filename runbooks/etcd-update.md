@@ -12,6 +12,10 @@ Ubuntu Pro (esm-apps).
   nimmt nur noch Lesezugriffe an. Im Pausemodus (`patronictl pause`) tut Patroni das
   nicht.
 - Beim Update startet dpkg etcd neu; das dauert Sekunden. PostgreSQL läuft weiter.
+- etcd spricht seit dem 21.12. nur TLS und will ein Client-Zertifikat der Lab-CA. Über ssh
+  oder ansible braucht etcdctl deshalb die Optionen unten; in einer Shell von dba auf pg2
+  setzt `~/.bashrc` sie. patronictl findet seine Einstellungen für dba in
+  `~/.config/patroni/patronictl.yaml`, auch über ssh.
 - Nicht um 02:15 (Sicherungen) und nicht um 06:15 (Prüfung der Sicherungen) starten.
 
 ## Ablauf
@@ -22,7 +26,7 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
    `streaming`.
 
        ansible pg2 -a 'apt list --upgradable'
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml list
+       ssh pg1 patronictl list
 
 2. Telegram für die Wartung stumm schalten; die ID für später notieren.
 
@@ -30,18 +34,18 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
 
 3. Pause: `Success: cluster management is paused`.
 
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml pause --wait
+       ssh pg1 patronictl pause --wait
 
 4. Aktualisieren. Danach meldet etcd `is healthy` und die neue Version.
 
        ansible pg2 -b -m ansible.builtin.apt -a 'name=etcd-server,etcd-client state=latest only_upgrade=true update_cache=true'
-       ansible pg2 -a 'etcdctl endpoint health'
+       ansible pg2 -a 'etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/homelab/lab-ca.crt --cert=/home/dba/.config/patroni/etcd-client.crt --key=/home/dba/.config/patroni/etcd-client.key endpoint health'
        ansible pg2 -a 'etcdctl version'
 
 5. Pause aufheben: pg1 Leader, pg2 `streaming`, Timeline unverändert.
 
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml resume --wait
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml list
+       ssh pg1 patronictl resume --wait
+       ssh pg1 patronictl list
 
 6. Nachweis: etcd steht nicht mehr unter den offenen Updates.
 

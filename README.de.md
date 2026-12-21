@@ -43,8 +43,8 @@ flowchart TB
     end
     db1 -- "Streaming-Replikation<br/>asynchron, TLS" --> db2
     db1 -- "WAL-Archiv, Sicherungen" --> repo
-    db1 -. "Leader-Schlüssel" .-> etcd
-    db2 -. "Leader-Schlüssel" .-> etcd
+    db1 -. "Leader-Schlüssel<br/>TLS, Client-Zertifikat" .-> etcd
+    db2 -. "Leader-Schlüssel<br/>TLS, Client-Zertifikat" .-> etcd
     mon -- "fragt Exporter ab" --> db1
     mon -- "Alarme" --> tg
     mac -- "SSH" --> hz
@@ -65,8 +65,9 @@ flowchart TB
   und Grafana auf pg2. 24 Alarmregeln mit promtool-Tests, Zustellung per Telegram. Eine
   Anmeldeprobe prüft jede Minute, ob die Anwendungsrollen noch bis zur Passwortabfrage kommen.
 - **TLS:** eine eigene Lab-CA. Clients, Replikation und `pg_rewind` verbinden sich mit
-  `verify-full`; der CA-Schlüssel liegt offline in Bitwarden, Serverschlüssel verlassen ihren
-  Server nie.
+  `verify-full`. etcd nimmt Clients nur über TLS mit einem Zertifikat der Lab-CA an (Patroni und
+  dba haben je ein eigenes), die REST-API von Patroni spricht HTTPS. Der CA-Schlüssel liegt
+  offline in Bitwarden, Serverschlüssel verlassen ihren Server nie.
 - **Automatisierung:** Ansible läuft auf dem Mac, mit einer Rolle je Baustein (21 Rollen).
   Geheimnisse liest Ansible zur Laufzeit aus Bitwarden, nie aus einer Datei.
 - **Updates:** unattended-upgrades spielt jeden Tag Sicherheitsupdates ein. Pakete aus universe
@@ -141,13 +142,14 @@ Gegenmaßnahme danach mit derselben Störung geprüft, in den anderen beiden mit
 
 - **Nur ein etcd-Mitglied, auf pg2.** Fällt pg2 aus, kann pg1 den Leader-Schlüssel nicht erneuern
   und schaltet auf nur lesend. Im Echtbetrieb braucht es drei etcd-Knoten auf drei Maschinen, damit
-  eine Mehrheit entscheiden kann.
+  eine Mehrheit entscheiden kann. Dann braucht auch der Peer-Port TLS (heute HTTP, bei einem
+  Mitglied ungenutzt).
 - **Keine Sicherung an einem zweiten Standort.** Das Repository liegt auf einem Volume im selben
   Rechenzentrum wie die Datenbank; ein zweites Repository, zum Beispiel im Object Storage, fehlt.
 - **WAL wird nur von pg1 archiviert.** Solange pg2 Leader ist, gibt es für diese Zeit kein
   Point-in-Time-Recovery.
 - **Keine Lasttests** über die künstliche Last der Übungen hinaus.
-- **etcd und die REST-API von Patroni ohne TLS, Patroni ohne Watchdog.**
+- **Patroni ohne Watchdog.**
 
 ## Aufbau des Repositorys
 
@@ -161,7 +163,7 @@ Gegenmaßnahme danach mit derselben Störung geprüft, in den anderen beiden mit
 | `alertmanager/` | Zustellung per Telegram und die Nachrichtenvorlage (die Chat-ID ist ein Platzhalter) |
 | `grafana/` | drei Dashboards, Provisioning und die Paketquelle |
 | `pg1/`, `pg2/` | Teile je Server: Messwerte zur Sicherung, Prüfung des freien Platzes, Löschschutz (pg1); Anmeldeprobe und libpq-Dienste (pg2) |
-| `runbooks/` | Abläufe von Hand mit Erwartung je Schritt: Neuaufbau von pg1, Neustart beider Server, Schemaänderung, Update von etcd |
+| `runbooks/` | Abläufe von Hand mit Erwartung je Schritt: Neuaufbau von pg1, Neustart beider Server, Schemaänderung, Update von etcd, TLS für etcd und Patroni |
 | `scripts/` | Shell-Skripte aus Woche 2 |
 | `system/`, `systemd/` | SSH-Härtung, Paketquellen, privates Netz; Drop-ins für Patroni, die Exporter, etcd und Grafana |
 | `tls/homelab-ca.crt` | Zertifikat der Lab-CA (öffentlich); ihr Schlüssel liegt nicht hier |

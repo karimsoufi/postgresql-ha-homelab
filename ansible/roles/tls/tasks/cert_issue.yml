@@ -1,0 +1,32 @@
+---
+# New key (only if there is none) and certificate for cert.yml. In: as cert.yml.
+- name: "{{ cert_name }}: key, only if there is none (EC P-256, stays on the server)"
+  ansible.builtin.shell:
+    cmd: >-
+      umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out {{ cert_path }}.key
+      && chown {{ cert_owner }}:{{ cert_owner }} {{ cert_path }}.key
+    creates: "{{ cert_path }}.key"
+
+- name: "{{ cert_name }}: request for the certificate (public)"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['openssl', 'req', '-new', '-key', cert_path ~ '.key', '-subj', '/CN=' ~ cert_cn,
+          '-addext', 'basicConstraints=critical,CA:FALSE',
+          '-addext', 'keyUsage=critical,digitalSignature',
+          '-addext', 'extendedKeyUsage=' ~ cert_eku]
+         + (['-addext', 'subjectAltName=' ~ cert_san] if cert_san | default('') else []) }}
+  register: cert_csr
+  changed_when: false
+
+- name: "{{ cert_name }}: signature by the lab CA on the Mac"
+  ansible.builtin.include_tasks: sign.yml
+  vars:
+    tls_csr_pem: "{{ cert_csr.stdout }}"
+
+- name: "{{ cert_name }}: new certificate"
+  ansible.builtin.copy:
+    content: "{{ tls_signed_pem }}"
+    dest: "{{ cert_path }}.crt"
+    owner: "{{ cert_owner }}"
+    group: "{{ cert_owner }}"
+    mode: "0644"

@@ -42,8 +42,8 @@ flowchart TB
     end
     db1 -- "streaming replication<br/>async, TLS" --> db2
     db1 -- "WAL archive, backups" --> repo
-    db1 -. "leader lock" .-> etcd
-    db2 -. "leader lock" .-> etcd
+    db1 -. "leader lock<br/>TLS, client certificate" .-> etcd
+    db2 -. "leader lock<br/>TLS, client certificate" .-> etcd
     mon -- "scrapes exporters" --> db1
     mon -- "alerts" --> tg
     mac -- "SSH" --> hz
@@ -62,8 +62,10 @@ flowchart TB
 - **Monitoring:** node_exporter and postgres_exporter on both servers; Prometheus, Alertmanager and
   Grafana on pg2. 24 alert rules with promtool unit tests, delivered to Telegram. A login probe
   checks every minute that the application roles still get through to the password prompt.
-- **TLS:** a private lab CA. Clients, replication and `pg_rewind` connect with `verify-full`; the CA
-  key is kept offline in Bitwarden, server keys never leave their server.
+- **TLS:** a private lab CA. Clients, replication and `pg_rewind` connect with `verify-full`. etcd
+  accepts clients only over TLS with a certificate of the lab CA (Patroni and dba each have their
+  own), and the Patroni REST API speaks HTTPS. The CA key is kept offline in Bitwarden, server keys
+  never leave their server.
 - **Automation:** Ansible runs on the Mac with one role per building block (21 roles). Secrets are
   read from Bitwarden at run time and are never stored in a file.
 - **Updates:** unattended-upgrades installs security updates every day. Packages from universe
@@ -137,12 +139,13 @@ was then tested against the same fault, in the other two with rule tests and pro
 
 - **Only one etcd member, on pg2.** If pg2 fails, pg1 cannot renew the leader lock and becomes
   read-only. Production needs three etcd nodes on three machines, so that a majority can decide.
+  With more members the peer port needs TLS as well (plain HTTP today, unused with one member).
 - **No backup in a second location.** The repository sits on a volume in the same data centre as
   the database; a second repository, for example in object storage, is missing.
 - **WAL is archived only from pg1.** While pg2 is the leader, there is no point-in-time recovery
   for that period.
 - **No load tests** beyond the synthetic load of the drills.
-- **etcd and the Patroni REST API without TLS, Patroni without a watchdog.**
+- **Patroni without a watchdog.**
 
 ## Repository layout
 
@@ -156,7 +159,7 @@ was then tested against the same fault, in the other two with rule tests and pro
 | `alertmanager/` | delivery to Telegram and the message template (the chat id is a placeholder) |
 | `grafana/` | three dashboards, provisioning and the package source |
 | `pg1/`, `pg2/` | server-specific pieces: backup metrics, disk check, drop guard (pg1); login probe and libpq services (pg2) |
-| `runbooks/` | step-by-step procedures with an expected result per step: rebuild of pg1, rolling restart, schema migration, etcd update |
+| `runbooks/` | step-by-step procedures with an expected result per step: rebuild of pg1, rolling restart, schema migration, etcd update, TLS for etcd and Patroni |
 | `scripts/` | shell scripts from week 2 |
 | `system/`, `systemd/` | SSH hardening, package sources, private network; drop-ins for Patroni, the exporters, etcd and Grafana |
 | `tls/homelab-ca.crt` | certificate of the lab CA (public); its key is not here |

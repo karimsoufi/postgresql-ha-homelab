@@ -5,3 +5,9 @@
       if pg_isready -q -h /var/run/postgresql; then
       runuser -u postgres -- psql -XAtq -c 'select pg_reload_conf()'; fi
   changed_when: true
+
+# the REST API of Patroni serves the same certificate; Patroni reads it again on reload
+- name: Reload Patroni for the new certificate
+  ansible.builtin.shell:
+    cmd: if systemctl is-active -q patroni@18-main; then systemctl reload patroni@18-main; fi
+  changed_when: true

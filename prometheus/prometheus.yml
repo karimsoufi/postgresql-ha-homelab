@@ -32,13 +32,18 @@ scrape_configs:
         labels: {instance: pg1}
       - targets: ["10.0.0.3:9187"]
         labels: {instance: pg2}
+  # REST API of Patroni over HTTPS, its certificate checked against the lab CA
   - job_name: patroni
+    scheme: https
+    tls_config:
+      ca_file: /etc/homelab/lab-ca.crt
     static_configs:
       - targets: ["10.0.0.2:8008"]
         labels: {instance: pg1}
       - targets: ["10.0.0.3:8008"]
         labels: {instance: pg2}
+  # metrics port of etcd without TLS, 127.0.0.1 only; the client port wants a certificate
   - job_name: etcd
     static_configs:
-      - targets: ["127.0.0.1:2379"]
+      - targets: ["127.0.0.1:2381"]
         labels: {instance: pg2}

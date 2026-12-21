@@ -28,7 +28,7 @@ Minuten. Seit 8.2 gibt es dafür die Rolle svc_migrate, erprobt am 16.12.2026 mi
 
 1. Leader finden: die Zeile mit `Leader`.
 
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml list
+       ssh pg1 patronictl list
 
 2. Die Migration als Datei auf den Leader legen und dort ausführen. `-1` macht aus der
    Datei eine einzige Transaktion: alles oder nichts. Die Datei liest die Shell von

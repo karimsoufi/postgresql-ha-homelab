@@ -1,12 +1,35 @@
 ---
-# etcd on pg2 (week 6): single member, the DCS of Patroni. Plain HTTP in the
-# private network, ufw admits only pg1. Ansible never restarts etcd: without it
-# the primary turns read-only once the Patroni TTL (30 s) has passed.
+# etcd on pg2 (week 6): single member, the DCS of Patroni. Since 21.12. clients talk
+# TLS and need a certificate of the lab CA; ufw admits only pg1. Ansible never
+# restarts etcd: without it the primary turns read-only once the Patroni TTL (30 s)
+# has passed.
 - name: Etcd server and client
   ansible.builtin.apt:
     name: [etcd-server, etcd-client]
     state: present
   tags: packages
+
+- name: Folder /etc/etcd
+  ansible.builtin.file:
+    path: /etc/etcd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Certificate of etcd from the lab CA
+  ansible.builtin.include_role:
+    name: tls
+    tasks_from: cert.yml
+  vars:
+    cert_name: etcd server
+    cert_path: /etc/etcd/ssl/server
+    cert_owner: etcd
+    cert_cn: "{{ inventory_hostname }}"
+    # clientAuth as well: etcd's built-in gateway (the HTTP/JSON API Patroni uses)
+    # connects to etcd itself and shows this certificate as its client certificate
+    cert_eku: serverAuth,clientAuth
+    cert_san: "IP:{{ private_ip }},IP:127.0.0.1,DNS:{{ inventory_hostname }},DNS:localhost"
 
 - name: Settings of etcd (a change needs a planned restart)
   ansible.builtin.template:
@@ -39,3 +62,13 @@
     name: etcd
     enabled: true
     state: started
+
+- name: Etcdctl for dba over TLS (interactive shells; runbooks give the options)
+  ansible.builtin.blockinfile:
+    path: /home/dba/.bashrc
+    marker: "# {mark} etcdctl over TLS (Ansible, role etcd)"
+    block: |
+      export ETCDCTL_ENDPOINTS=https://127.0.0.1:2379
+      export ETCDCTL_CACERT=/etc/homelab/lab-ca.crt
+      export ETCDCTL_CERT=/home/dba/.config/patroni/etcd-client.crt
+      export ETCDCTL_KEY=/home/dba/.config/patroni/etcd-client.key

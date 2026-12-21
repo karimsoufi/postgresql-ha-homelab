@@ -1,9 +1,16 @@
 # etcd on {{ inventory_hostname }} (week 6): single member, DCS for Patroni on pg1 and pg2.
-# Plain HTTP inside the private network; ufw admits only pg1.
+# Since 21.12. clients only over TLS and only with a certificate of the lab CA; ufw admits
+# only pg1. Metrics without TLS on 127.0.0.1:2381 for Prometheus. The peer port stays
+# plain HTTP: single member, nobody connects to it (TLS there comes with a second member).
 ETCD_NAME={{ inventory_hostname }}
 ETCD_DATA_DIR=/var/lib/etcd/default
-ETCD_LISTEN_CLIENT_URLS=http://127.0.0.1:2379,http://{{ private_ip }}:2379
-ETCD_ADVERTISE_CLIENT_URLS=http://{{ private_ip }}:2379
+ETCD_LISTEN_CLIENT_URLS=https://127.0.0.1:2379,https://{{ private_ip }}:2379
+ETCD_ADVERTISE_CLIENT_URLS=https://{{ private_ip }}:2379
+ETCD_CERT_FILE=/etc/etcd/ssl/server.crt
+ETCD_KEY_FILE=/etc/etcd/ssl/server.key
+ETCD_TRUSTED_CA_FILE=/etc/homelab/lab-ca.crt
+ETCD_CLIENT_CERT_AUTH=true
+ETCD_LISTEN_METRICS_URLS=http://127.0.0.1:2381
 ETCD_LISTEN_PEER_URLS=http://{{ private_ip }}:2380
 ETCD_INITIAL_ADVERTISE_PEER_URLS=http://{{ private_ip }}:2380
 ETCD_INITIAL_CLUSTER={{ inventory_hostname }}=http://{{ private_ip }}:2380

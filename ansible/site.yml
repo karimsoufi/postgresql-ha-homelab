@@ -2,9 +2,11 @@
 # Homelab (8.2): both servers as code, built from the files in homelab-config.
 # Check first, it must report no changes:  ansible-playbook site.yml --check --diff
 # Package installation can be left out:    --skip-tags packages
+# Only etcd (before its planned restart):  --tags etcd
 - name: Sudo password of dba from Bitwarden, once per host
   hosts: all
   gather_facts: false
+  tags: always
   tasks:
     - name: Fetch the sudo password of dba from Bitwarden
       ansible.builtin.set_fact:
@@ -43,6 +45,7 @@
   hosts: monitoring
   gather_facts: false
   become: true
+  tags: etcd
   roles:
     - etcd
 

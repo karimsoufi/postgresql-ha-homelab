@@ -23,7 +23,7 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
 
 1. Ausgangslage: pg1 Leader, pg2 `streaming`, Lag 0.
 
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml list --extended
+       ssh pg1 patronictl list --extended
 
 2. Telegram für die Wartung stumm schalten; die ID für später notieren.
 
@@ -31,7 +31,7 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
 
 3. Pause: `Success: cluster management is paused`.
 
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml pause --wait
+       ssh pg1 patronictl pause --wait
 
 4. PostgreSQL auf pg2 sauber stoppen: `server stopped`.
 
@@ -44,11 +44,11 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
 
 6. Pause aufheben. Patroni startet PostgreSQL auf pg2, nach etwa 20 s streamt pg2.
 
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml resume --wait
+       ssh pg1 patronictl resume --wait
 
 7. Switchover zu pg2. Patroni startet PostgreSQL auf pg1 dabei neu.
 
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml switchover 18-main --leader pg1 --candidate pg2 --force
+       ssh pg1 patronictl switchover 18-main --leader pg1 --candidate pg2 --force
 
 8. pg1 als Replica neu starten. Patroni stoppt und startet PostgreSQL selbst.
 
@@ -56,7 +56,7 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
 
 9. Switchover zurück zu pg1.
 
-       ssh pg2 patronictl -c /etc/patroni/18-main.yml switchover 18-main --leader pg2 --candidate pg1 --force
+       ssh pg2 patronictl switchover 18-main --leader pg2 --candidate pg1 --force
 
 10. Differenzsicherung und Prüfung: `OK: newest backup … WAL archiving works`.
 

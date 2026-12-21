@@ -65,16 +65,19 @@
     mode: "0644"
   when: not ansible_check_mode or tls_files.results[1].stat.exists
 
+# strict like Python 3.13 and later (RFC 5280), against the CA in the repository:
+# the REST API of Patroni shows this certificate too, and patronictl checks it that way
 - name: Check the certificate (CA, key, private address, remaining validity)
   ansible.builtin.shell:
     cmd: |
       crt=/etc/postgresql/ssl/server.crt
-      openssl verify -CAfile /var/lib/postgresql/.postgresql/root.crt "$crt" >/dev/null && echo ca_ok
+      openssl verify -x509_strict -CAfile /dev/stdin "$crt" >/dev/null && echo ca_ok
       [ "$(openssl x509 -in "$crt" -noout -pubkey)" = "$(openssl pkey -in /etc/postgresql/ssl/server.key -pubout)" ] && echo key_ok
       grep -q 'IP Address:{{ private_ip }}\b' <<< "$(openssl x509 -in "$crt" -noout -ext subjectAltName)" && echo ip_ok
       openssl x509 -in "$crt" -noout -checkend {{ tls_min_days * 86400 }} >/dev/null && echo days_ok
       true
     executable: /bin/bash
+    stdin: "{{ lookup('ansible.builtin.file', homelab_config ~ '/tls/homelab-ca.crt') }}"
   register: tls_check
   changed_when: false
   check_mode: false

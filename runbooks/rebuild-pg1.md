@@ -38,7 +38,7 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
 
 1. Ausgangslage: pg1 Leader, pg2 `streaming`, Lag 0; der Probelauf ändert nichts.
 
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml list
+       ssh pg1 patronictl list
        ansible-playbook site.yml --check --diff
 
 2. Einstellungen von pg1 als Leader für den Vergleich danach festhalten (`snapshot/` ist
@@ -61,13 +61,13 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
 
 5. Switchover zu pg2: pg2 Leader, pg1 `streaming`.
 
-       ssh pg1 patronictl -c /etc/patroni/18-main.yml switchover 18-main --leader pg1 --candidate pg2 --force
+       ssh pg1 patronictl switchover 18-main --leader pg1 --candidate pg2 --force
 
 6. Patroni auf pg1 stoppen und abschalten; es stoppt PostgreSQL mit. Erwartung:
    `disabled` und `inactive`; nach etwa 30 s (`ttl`) zeigt die Liste nur noch pg2.
 
        ansible pg1 -b -m ansible.builtin.shell -a 'systemctl disable --now patroni@18-main; systemctl is-enabled patroni@18-main; systemctl is-active patroni@18-main; true'
-       ssh pg2 patronictl -c /etc/patroni/18-main.yml list
+       ssh pg2 patronictl list
 
 7. Das Volume aushängen und pg1 in einer Minute herunterfahren lassen (sauber, nicht
    hart ausschalten).
@@ -111,7 +111,7 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
 14. Prüfen: pg1 `streaming`, Lag 0; das Repository gehört `postgres:postgres`; conf.d hat
     keine Zeile ohne Wirkung (`0`).
 
-        ssh pg2 patronictl -c /etc/patroni/18-main.yml list
+        ssh pg2 patronictl list
         ansible pg1 -b -m shell -a "id postgres; stat -c '%U:%G %n' /mnt/backup/pgbackrest; runuser -u postgres -- psql -XAt -c \"select count(*) from pg_file_settings f join pg_settings s using (name) where f.sourcefile like '%/conf.d/%' and (s.sourcefile is distinct from f.sourcefile or s.sourceline is distinct from f.sourceline)\""
 
 15. Probelauf über beide Server: changed=0.
@@ -122,7 +122,7 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
 
 16. Switchover zu pg1.
 
-        ssh pg2 patronictl -c /etc/patroni/18-main.yml switchover 18-main --leader pg2 --candidate pg1 --force
+        ssh pg2 patronictl switchover 18-main --leader pg2 --candidate pg1 --force
 
 17. Vollsicherung und Prüfung: `OK: newest backup … WAL archiving works`.
 

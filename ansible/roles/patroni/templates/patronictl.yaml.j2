@@ -1,0 +1,15 @@
+# patronictl for dba on {{ inventory_hostname }} (21.12.). This is its default file
+# (~/.config/patroni/patronictl.yaml), so no -c is needed, also not over ssh.
+# etcd over TLS with the client certificate of dba; calls to the REST API of Patroni
+# (pause, switchover, restart) check its certificate against the lab CA.
+scope: 18-main
+
+etcd3:
+  hosts: 10.0.0.3:2379
+  protocol: https
+  cacert: /etc/homelab/lab-ca.crt
+  cert: /home/dba/.config/patroni/etcd-client.crt
+  key: /home/dba/.config/patroni/etcd-client.key
+
+ctl:
+  cacert: /etc/homelab/lab-ca.crt

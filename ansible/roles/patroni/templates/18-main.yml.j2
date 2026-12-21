@@ -1,16 +1,28 @@
-# Patroni for the Debian cluster 18/main on {{ inventory_hostname }} (week 6).
-# No secrets in here: passwords for replicator and rewinder are in ~postgres/.pgpass.
+# Patroni for the Debian cluster 18/main on {{ inventory_hostname }} (week 6, TLS since 21.12.).
+# No secrets in here: passwords for replicator and rewinder are in ~postgres/.pgpass,
+# the keys stay in their files (readable by postgres only).
 scope: 18-main
 name: {{ inventory_hostname }}
 
 restapi:
   listen: {{ private_ip }}:8008
   connect_address: {{ private_ip }}:8008
+  # HTTPS with the server certificate of PostgreSQL (name and private address fit)
+  certfile: /etc/postgresql/ssl/server.crt
+  keyfile: /etc/postgresql/ssl/server.key
   # changing calls (switchover, restart, ...) only from cluster members
   allowlist_include_members: true
 
 etcd3:
   hosts: 10.0.0.3:2379
+  protocol: https
+  cacert: /etc/homelab/lab-ca.crt
+  cert: /etc/patroni/ssl/etcd-client.crt
+  key: /etc/patroni/ssl/etcd-client.key
+
+# patronictl with this file (root, Ansible) checks the REST API against the lab CA
+ctl:
+  cacert: /etc/homelab/lab-ca.crt
 
 bootstrap:
   # written to etcd once by the first node; later changes: patronictl edit-config

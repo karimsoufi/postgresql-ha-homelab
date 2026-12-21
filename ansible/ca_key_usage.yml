@@ -1,0 +1,127 @@
+---
+# Lab CA certificate with Key Usage (one-time, 21.12.). Python 3.13 and later check
+# certificates strictly (RFC 5280). The CA certificate from week 3 has no Key Usage,
+# so Patroni and patronictl (urllib3) reject it: "CA cert does not include key usage
+# extension". libpq, etcd and Prometheus do not mind. The new CA certificate keeps key,
+# name and key identifier and adds Key Usage (keyCertSign, cRLSign): every certificate
+# issued so far verifies against it. Checks on both servers with their real server
+# certificates come first (nothing is changed there); only then the new public
+# certificate replaces tls/homelab-ca.crt (git diff shows it, git restore undoes it).
+# The CA key comes from Bitwarden into memory only.
+#   ansible-playbook ca_key_usage.yml
+- name: Sudo password of dba from Bitwarden, once per host
+  hosts: postgres
+  gather_facts: false
+  tasks:
+    - name: Fetch the sudo password of dba from Bitwarden
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ lookup('community.general.bitwarden', become_item, field='password', result_count=1) | first }}"
+      no_log: true
+
+- name: New CA certificate in memory, on the Mac (CA key from Bitwarden)
+  hosts: pg1
+  gather_facts: false
+  vars:
+    ca_item: CA-Key pg-homelab
+
+  tasks:
+    - name: Current CA certificate (public)
+      community.crypto.x509_certificate_info:
+        path: "{{ homelab_config }}/tls/homelab-ca.crt"
+      delegate_to: localhost
+      become: false
+      register: ca_old
+
+    - name: Stop if it already has Key Usage
+      ansible.builtin.assert:
+        that: ca_old.key_usage is none
+        fail_msg: "tls/homelab-ca.crt already has Key Usage ({{ ca_old.key_usage }}); nothing was changed"
+        quiet: true
+
+    - name: Request with the same name, Key Usage and key identifier
+      community.crypto.openssl_csr_pipe:
+        privatekey_content: "{{ lookup('community.general.bitwarden', ca_item, field='notes', result_count=1) | first }}"
+        common_name: "{{ ca_old.subject.commonName }}"
+        use_common_name_for_san: false
+        basic_constraints: ["CA:TRUE"]
+        basic_constraints_critical: true
+        key_usage: [keyCertSign, cRLSign]
+        key_usage_critical: true
+        create_subject_key_identifier: true
+      delegate_to: localhost
+      become: false
+      register: ca_csr
+      no_log: true
+
+    - name: Self-signed with the same key, same validity as before
+      community.crypto.x509_certificate_pipe:
+        provider: selfsigned
+        csr_content: "{{ ca_csr.csr }}"
+        privatekey_content: "{{ lookup('community.general.bitwarden', ca_item, field='notes', result_count=1) | first }}"
+        selfsigned_not_before: "{{ ca_old.not_before }}"
+        selfsigned_not_after: "{{ ca_old.not_after }}"
+      delegate_to: localhost
+      become: false
+      register: ca_new
+      no_log: true
+
+    - name: New CA certificate (public)
+      ansible.builtin.set_fact:
+        ca_new_pem: "{{ ca_new.certificate }}"
+
+- name: Checks with the real server certificates (nothing is changed on the servers)
+  hosts: postgres
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+
+  tasks:
+    - name: Old and new CA certificate, compared and against server.crt
+      ansible.builtin.shell:
+        cmd: |
+          old() { printf '%s\n' "$CA_OLD"; }
+          new() { printf '%s\n' "$CA_NEW"; }
+          [ "$(old | openssl x509 -noout -subject_hash_old)" = "$(new | openssl x509 -noout -subject_hash_old)" ] && echo same_name
+          [ "$(old | openssl x509 -noout -pubkey)" = "$(new | openssl x509 -noout -pubkey)" ] && echo same_key
+          [ "$(old | openssl x509 -noout -ext subjectKeyIdentifier)" = "$(new | openssl x509 -noout -ext subjectKeyIdentifier)" ] && echo same_key_id
+          new | openssl x509 -noout -ext keyUsage | grep -q 'Certificate Sign, CRL Sign' && echo key_usage
+          openssl verify -x509_strict -CAfile <(new) /etc/postgresql/ssl/server.crt >/dev/null && echo server_crt_strict_ok
+          true
+        executable: /bin/bash
+      environment:
+        CA_OLD: "{{ lookup('ansible.builtin.file', homelab_config ~ '/tls/homelab-ca.crt') }}"
+        CA_NEW: "{{ hostvars['pg1'].ca_new_pem }}"
+      register: ca_check
+      changed_when: false
+
+    - name: Old certificate under the same strict check (expected to fail, for the record)
+      ansible.builtin.shell:
+        cmd: openssl verify -x509_strict -CAfile <(printf '%s\n' "$CA_OLD") /etc/postgresql/ssl/server.crt 2>&1 | grep -m1 error || echo no error
+        executable: /bin/bash
+      environment:
+        CA_OLD: "{{ lookup('ansible.builtin.file', homelab_config ~ '/tls/homelab-ca.crt') }}"
+      register: ca_old_strict
+      changed_when: false
+
+    - name: Result
+      ansible.builtin.debug:
+        msg: "new: {{ ca_check.stdout_lines | join(', ') }} | old: {{ ca_old_strict.stdout }}"
+
+    - name: Everything fits
+      ansible.builtin.assert:
+        that: ca_check.stdout_lines == ['same_name', 'same_key', 'same_key_id', 'key_usage', 'server_crt_strict_ok']
+        fail_msg: "{{ ca_check.stdout_lines }}, expected all five; tls/homelab-ca.crt was not changed"
+        quiet: true
+
+- name: New CA certificate into the repository
+  hosts: pg1
+  gather_facts: false
+
+  tasks:
+    - name: tls/homelab-ca.crt (public; git diff shows it, git restore undoes it)
+      ansible.builtin.copy:
+        content: "{{ ca_new_pem }}"
+        dest: "{{ homelab_config }}/tls/homelab-ca.crt"
+        mode: "0644"
+      delegate_to: localhost
+      become: false

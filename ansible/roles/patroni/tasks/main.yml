@@ -1,7 +1,8 @@
 ---
 # Patroni guards PostgreSQL (week 6): configuration without passwords, systemd
 # drop-ins, patronictl for dba, and the DCS in etcd from patroni/dcs.yml (8.2).
-# Ansible never restarts Patroni or PostgreSQL.
+# Since 21.12. etcd over TLS with client certificates (Patroni, dba) and the REST API
+# over HTTPS. Ansible never restarts Patroni or PostgreSQL.
 - name: Patroni and python3-etcd (Patroni imports it for etcd3 as well)
   ansible.builtin.apt:
     name: [patroni, python3-etcd]
@@ -15,6 +16,35 @@
     owner: root
     group: root
     mode: "0755"
+
+- name: Client certificate of Patroni for etcd
+  ansible.builtin.include_role:
+    name: tls
+    tasks_from: cert.yml
+  vars:
+    cert_name: Patroni etcd client
+    cert_path: /etc/patroni/ssl/etcd-client
+    cert_owner: postgres
+    cert_cn: "patroni-{{ inventory_hostname }}"
+    cert_eku: clientAuth
+
+- name: Folder ~/.config of dba
+  ansible.builtin.file:
+    path: /home/dba/.config
+    state: directory
+    owner: dba
+    group: dba
+
+- name: Client certificate of dba for etcd (patronictl, and etcdctl on pg2)
+  ansible.builtin.include_role:
+    name: tls
+    tasks_from: cert.yml
+  vars:
+    cert_name: dba etcd client
+    cert_path: /home/dba/.config/patroni/etcd-client
+    cert_owner: dba
+    cert_cn: "dba-{{ inventory_hostname }}"
+    cert_eku: clientAuth
 
 - name: Patroni configuration (no passwords, they are in ~postgres/.pgpass)
   ansible.builtin.template:
@@ -52,11 +82,19 @@
   when: "'pgbackrest' in group_names"
   notify: Reload systemd for patroni
 
-- name: Patronictl for dba without -c
+- name: Patronictl for dba without -c, also over ssh (its default file)
+  ansible.builtin.template:
+    src: patronictl.yaml.j2
+    dest: /home/dba/.config/patroni/patronictl.yaml
+    owner: dba
+    group: dba
+    mode: "0644"
+
+- name: No override of that default in .bashrc any more
   ansible.builtin.lineinfile:
     path: /home/dba/.bashrc
     regexp: '^export PATRONICTL_CONFIG_FILE='
-    line: export PATRONICTL_CONFIG_FILE=/etc/patroni/18-main.yml
+    state: absent
 
 - name: Patroni enabled and running
   ansible.builtin.systemd_service:
@@ -80,11 +118,23 @@
   check_mode: false
   run_once: true
 
+# pause belongs to patronictl pause/resume, not to patroni/dcs.yml: it is left out of
+# the comparison, and while it is set nothing is applied (--replace would end the pause)
 - name: DCS against patroni/dcs.yml (with --diff the difference shows here)
   ansible.utils.fact_diff:
-    before: "{{ patroni_dcs.stdout | from_yaml | to_nice_yaml(indent=2) }}"
+    before: "{{ patroni_dcs_now | to_nice_yaml(indent=2) }}"
     after: "{{ lookup('ansible.builtin.file', homelab_config ~ '/patroni/dcs.yml') | from_yaml | to_nice_yaml(indent=2) }}"
+  vars:
+    patroni_dcs_now: "{{ patroni_dcs.stdout | from_yaml | dict2items | rejectattr('key', 'equalto', 'pause') | items2dict }}"
   register: patroni_dcs_diff
+  run_once: true
+
+- name: Cluster paused, patroni/dcs.yml is not applied now
+  ansible.builtin.debug:
+    msg: Maintenance mode is on. Run the playbook again after patronictl resume to apply the difference.
+  when:
+    - patroni_dcs_diff is changed
+    - (patroni_dcs.stdout | from_yaml).pause | default(false)
   run_once: true
 
 - name: Apply patroni/dcs.yml to the DCS
@@ -93,7 +143,10 @@
     stdin: "{{ lookup('ansible.builtin.file', homelab_config ~ '/patroni/dcs.yml') }}"
   register: patroni_dcs_apply
   changed_when: "'Configuration changed' in patroni_dcs_apply.stdout"
-  when: patroni_dcs_diff is changed and not ansible_check_mode
+  when:
+    - patroni_dcs_diff is changed
+    - not ((patroni_dcs.stdout | from_yaml).pause | default(false))
+    - not ansible_check_mode
   run_once: true
   notify: DCS changed
 

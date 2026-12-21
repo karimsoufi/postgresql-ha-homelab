@@ -1,0 +1,102 @@
+---
+# A certificate of the lab CA for a service next to PostgreSQL (21.12.): the server of
+# etcd and the etcd clients Patroni and dba. Same way as issue.yml: the key is made on
+# the server and never leaves it, only the request travels to the Mac for the signature.
+# Also puts the lab CA where every service may read it: /etc/homelab/lab-ca.crt.
+# In: cert_name (for the output), cert_path (without .key/.crt), cert_owner, cert_cn,
+# cert_eku (serverAuth, clientAuth or both), cert_san (optional).
+# A new certificate when key or certificate is missing, or with -e tls_issue=true.
+- name: Folder /etc/homelab
+  ansible.builtin.file:
+    path: /etc/homelab
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Lab CA, readable for every service (etcd, Patroni, patronictl, Prometheus)
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/tls/homelab-ca.crt"
+    dest: /etc/homelab/lab-ca.crt
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: "{{ cert_name }}: folder for key and certificate"
+  ansible.builtin.file:
+    path: "{{ cert_path | dirname }}"
+    state: directory
+    owner: "{{ cert_owner }}"
+    group: "{{ cert_owner }}"
+    mode: "0700"
+
+- name: "{{ cert_name }}: key and certificate in place?"
+  ansible.builtin.stat:
+    path: "{{ cert_path }}.{{ item }}"
+  loop: [key, crt]
+  register: cert_files
+
+- name: "{{ cert_name }}: new certificate (missing, or -e tls_issue=true)"
+  ansible.builtin.include_tasks: cert_issue.yml
+  when:
+    - tls_issue | bool or not (cert_files.results | map(attribute='stat.exists') | min)
+    - not ansible_check_mode
+
+- name: "{{ cert_name }}: check mode, a new certificate would be issued"
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} would get a new key or certificate in {{ cert_path | dirname }}"
+  changed_when: true
+  when:
+    - tls_issue | bool or not (cert_files.results | map(attribute='stat.exists') | min)
+    - ansible_check_mode
+
+- name: "{{ cert_name }}: key, readable by {{ cert_owner }} only"
+  ansible.builtin.file:
+    path: "{{ cert_path }}.key"
+    state: file
+    owner: "{{ cert_owner }}"
+    group: "{{ cert_owner }}"
+    mode: "0600"
+  when: not ansible_check_mode or cert_files.results[0].stat.exists
+
+- name: "{{ cert_name }}: certificate"
+  ansible.builtin.file:
+    path: "{{ cert_path }}.crt"
+    state: file
+    owner: "{{ cert_owner }}"
+    group: "{{ cert_owner }}"
+    mode: "0644"
+  when: not ansible_check_mode or cert_files.results[1].stat.exists
+
+# strict like Python 3.13 and later (RFC 5280), against the CA in the repository
+- name: "{{ cert_name }}: check (CA, key, name, purpose, addresses, remaining validity)"
+  ansible.builtin.shell:
+    cmd: |
+      crt={{ cert_path }}.crt
+      openssl verify -x509_strict -CAfile /dev/stdin "$crt" >/dev/null && echo ca_ok
+      [ "$(openssl x509 -in "$crt" -noout -pubkey)" = "$(openssl pkey -in {{ cert_path }}.key -pubout)" ] && echo key_ok
+      [ "$(openssl x509 -in "$crt" -noout -subject -nameopt RFC2253)" = "subject=CN={{ cert_cn }}" ] && echo cn_ok
+      [ "$(openssl x509 -in "$crt" -noout -ext extendedKeyUsage | tail -n +2 | tr -d ' ')" = "{{ cert_eku_text }}" ] && echo eku_ok
+      [ "$(openssl x509 -in "$crt" -noout -ext subjectAltName 2>/dev/null | tail -n +2 | tr -d ' ')" = "{{ cert_san_text }}" ] && echo san_ok
+      openssl x509 -in "$crt" -noout -checkend {{ tls_min_days * 86400 }} >/dev/null && echo days_ok
+      true
+    executable: /bin/bash
+    stdin: "{{ lookup('ansible.builtin.file', homelab_config ~ '/tls/homelab-ca.crt') }}"
+  vars:
+    cert_eku_text: >-
+      {{ cert_eku | split(',') | map('extract', {'serverAuth': 'TLSWebServerAuthentication',
+         'clientAuth': 'TLSWebClientAuthentication'}) | join(',') }}
+    cert_san_text: "{{ cert_san | default('') | replace('IP:', 'IPAddress:') }}"
+  register: cert_check
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or (cert_files.results | map(attribute='stat.exists') | min)
+
+- name: "{{ cert_name }}: the certificate fits"
+  ansible.builtin.assert:
+    that: cert_check.stdout_lines == ['ca_ok', 'key_ok', 'cn_ok', 'eku_ok', 'san_ok', 'days_ok']
+    fail_msg: >-
+      {{ cert_path }}.crt on {{ inventory_hostname }}: {{ cert_check.stdout_lines }},
+      expected ca_ok, key_ok, cn_ok, eku_ok, san_ok, days_ok
+    quiet: true
+  when: cert_check is not skipped

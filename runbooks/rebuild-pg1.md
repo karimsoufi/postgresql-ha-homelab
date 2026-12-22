@@ -41,12 +41,13 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
        ssh pg1 patronictl list
        ansible-playbook site.yml --check --diff
 
-2. Einstellungen von pg1 als Leader für den Vergleich danach festhalten (`snapshot/` ist
-   nicht im Repository) und die Paketstände ansehen. Steht bei `Candidate` eine neuere
-   Version als bei `Installed`, bekommt der neue pg1 die neuere; pg2 folgt danach mit
-   einem eigenen Update.
+2. Einstellungen und Paketliste von pg1 als Leader für den Vergleich danach festhalten
+   (`snapshot/` ist nicht im Repository) und die Paketstände ansehen. Steht bei
+   `Candidate` eine neuere Version als bei `Installed`, bekommt der neue pg1 die neuere;
+   pg2 folgt danach mit einem eigenen Update.
 
        ansible pg1 -b -a "runuser -u postgres -- psql -XAt -c 'select name, setting from pg_settings order by name'" > snapshot/pg_settings_pg1_before.txt
+       ansible pg1 -a 'dpkg --get-selections' > snapshot/packages_pg1_before.txt
        ansible pg1 -a 'apt-cache policy postgresql-18 patroni pgbackrest'
 
 3. In der Hetzner Console bei den Primary IPs von pg1 (IPv4 und IPv6) das automatische
@@ -130,10 +131,14 @@ Auf dem Mac im Ordner `homelab-config/ansible`, Bitwarden entsperrt.
         ansible pg1 -b -a 'runuser -u postgres -- /usr/local/bin/check-pgbackrest.sh'
 
 18. Vergleich mit vorher: Die Einstellungen sind gleich (Abweichungen nur bei einer neueren
-    Version, siehe Schritt 2), die Probe für svc_migrate besteht.
+    Version, siehe Schritt 2), die Probe für svc_migrate besteht. Die Paketliste ist gleich,
+    bis auf Kernel des alten Systems. Ein zusätzliches Paket kommt meist über Empfehlungen
+    von apt; so kamen beim Neuaufbau am 17.12. ipmitool und openipmi auf pg1 (gefunden 22.12.).
 
         ansible pg1 -b -a "runuser -u postgres -- psql -XAt -c 'select name, setting from pg_settings order by name'" > snapshot/pg_settings_pg1_after.txt
         diff snapshot/pg_settings_pg1_before.txt snapshot/pg_settings_pg1_after.txt
+        ansible pg1 -a 'dpkg --get-selections' > snapshot/packages_pg1_after.txt
+        diff snapshot/packages_pg1_before.txt snapshot/packages_pg1_after.txt
         ansible pg1 -b -m ansible.builtin.script -a ../runbooks/migration-probe.sh
 
 19. Die Stummschaltung aufheben, wenn nichts Unerwartetes mehr aktiv ist; TimelineChanged

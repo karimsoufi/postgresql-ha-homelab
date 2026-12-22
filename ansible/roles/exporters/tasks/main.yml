@@ -1,10 +1,22 @@
 ---
 # Exporters for Prometheus on pg2 (week 7). Both listen on the private address
 # only; postgres_exporter logs in through the socket as prometheus (peer).
-- name: Exporters node_exporter and postgres_exporter
+# Without recommended packages, as installed by hand in week 7. prometheus-node-exporter
+# recommends the extra collectors (timers for apt, smartmon, nvme, ipmitool), which pull in
+# ipmitool and openipmi. The rebuild of pg1 (17.12.) installed them; openipmi then failed at
+# the first boot (22.12.), as a cloud server has no IPMI.
+- name: Exporters node_exporter and postgres_exporter, without recommended packages
   ansible.builtin.apt:
     name: [prometheus-node-exporter, prometheus-postgres-exporter]
     state: present
+    install_recommends: false
+  tags: packages
+
+- name: No extra collectors (removed from pg1 on 22.12., with what they had pulled in)
+  ansible.builtin.apt:
+    name: prometheus-node-exporter-collectors
+    state: absent
+    purge: true
   tags: packages
 
 - name: Arguments of node_exporter (systemd collector, no container mounts)

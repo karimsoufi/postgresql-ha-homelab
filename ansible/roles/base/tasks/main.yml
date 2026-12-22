@@ -65,6 +65,15 @@
     append: true
     shell: /bin/bash
 
+- name: No asterisks at the sudo password prompt (sudo-rs shows them by default), checked with visudo
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/system/sudoers/10-homelab-no-pwfeedback"
+    dest: /etc/sudoers.d/10-homelab-no-pwfeedback
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+
 - name: Has dba a password for sudo? (P = yes; L or NP on a fresh server)
   ansible.builtin.command: passwd -S dba
   register: base_dba_password

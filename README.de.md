@@ -117,6 +117,7 @@ flowchart TB
 | 8 | Client-Timeouts nach Drill 3 | eine tote Verbindung endet nach rund 10 s, statt zu hängen |
 | 8 | Neustart beider Server nacheinander | jeder nach rund 20 s zurück, Switchover mit Sekunden Schreibpause |
 | 8 | pg1 mit Ansible neu aufgebaut | aus einem leeren System wieder Replik (ok=113, changed=58), 405 wirksame Einstellungen gleich |
+| danach | WAL des UPDATE aus Woche 5 je Kompressionsverfahren (`wal_compression`) | ohne 656 MB; lz4 362 MB in gleicher Zeit (gewählt); zstd 256 MB in doppelter Zeit; pglz 346 MB in zwölffacher Zeit |
 
 ## Was schiefging: acht Störungen
 

@@ -114,6 +114,7 @@ flowchart TB
 | 8 | Client timeouts added after drill 3 | a dead connection ends after about 10 s instead of hanging |
 | 8 | Restart of both servers, one after the other | each back in about 20 s, switchovers with a write pause of seconds |
 | 8 | pg1 rebuilt with Ansible | replica again from an empty system (ok=113, changed=58), 405 effective settings identical |
+| after 8 | WAL of the week 5 UPDATE per compression method (`wal_compression`) | none 656 MB; lz4 362 MB in the same time (chosen); zstd 256 MB in twice the time; pglz 346 MB in twelve times the time |
 
 ## What went wrong: eight incidents
 

@@ -1,0 +1,4 @@
+# Homelab (22.12.2026): no asterisks at the sudo password prompt. sudo-rs on Ubuntu 26.04
+# shows them by default; in captured output (ansible -m script) they reveal the length of
+# the password. Installed by Ansible (role base), checked with visudo -cf first.
+Defaults !pwfeedback

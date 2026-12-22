@@ -82,6 +82,57 @@
   when: "'pgbackrest' in group_names"
   notify: Reload systemd for patroni
 
+# Watchdog (22.12.): Patroni pings /dev/watchdog on the leader. After a change of the watchdog
+# mode or device, restart Patroni on the replicas, one at a time: Patroni 4.1.5 keeps a node
+# that was leader since its start on the old setting, silently (fixed in Patroni 5.0.0).
+- name: Drop-in, software watchdog loaded before Patroni starts
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/systemd/patroni@18-main.service.d/30-softdog.conf"
+    dest: /etc/systemd/system/patroni@18-main.service.d/30-softdog.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd for patroni
+
+- name: Watchdog device for postgres (udev rule), Patroni opens it on the leader
+  ansible.builtin.copy:
+    src: "{{ homelab_config }}/system/udev/61-watchdog.rules"
+    dest: /etc/udev/rules.d/61-watchdog.rules
+    owner: root
+    group: root
+    mode: "0644"
+  register: patroni_udev_rule
+
+- name: Udev reads its rules again
+  ansible.builtin.command: udevadm control --reload-rules
+  changed_when: true
+  when: patroni_udev_rule is changed and not ansible_check_mode
+
+- name: Software watchdog loaded (Ubuntu blacklists softdog only for automatic loading)
+  community.general.modprobe:
+    name: softdog
+    state: present
+  register: patroni_softdog
+
+- name: Rule applied to the device, also if softdog was loaded before the rule
+  ansible.builtin.command: udevadm trigger --action=add --subsystem-match=watchdog --settle
+  changed_when: true
+  when: (patroni_udev_rule is changed or patroni_softdog is changed) and not ansible_check_mode
+
+- name: Watchdog device in place?
+  ansible.builtin.stat:
+    path: /dev/watchdog
+  register: patroni_watchdog_dev
+
+- name: The watchdog device belongs to postgres (otherwise Patroni runs unprotected)
+  ansible.builtin.assert:
+    that:
+      - patroni_watchdog_dev.stat.exists
+      - patroni_watchdog_dev.stat.pw_name == 'postgres'
+    fail_msg: "/dev/watchdog on {{ inventory_hostname }} is missing or not owned by postgres"
+    quiet: true
+  when: not ansible_check_mode or patroni_watchdog_dev.stat.exists
+
 - name: Patronictl for dba without -c, also over ssh (its default file)
   ansible.builtin.template:
     src: patronictl.yaml.j2

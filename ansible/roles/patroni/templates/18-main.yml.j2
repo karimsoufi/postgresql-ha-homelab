@@ -78,5 +78,10 @@ postgresql:
     log_directory: /var/log/postgresql
     log_filename: postgresql-18-main.log
 
+# Software watchdog (softdog, 22.12.): Patroni pings it on the leader every loop. If Patroni
+# hangs, the server resets after ttl - safety_margin = 25 s, before the leader key expires
+# (30 s). automatic: without a usable device Patroni keeps running, only unprotected.
 watchdog:
-  mode: "off"
+  mode: automatic
+  device: /dev/watchdog
+  safety_margin: 5

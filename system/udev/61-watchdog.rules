@@ -1,0 +1,3 @@
+# Homelab (22.12.2026): the watchdog device belongs to postgres, so that Patroni (runs as
+# postgres) can open it on the leader. Installed by Ansible, role patroni.
+KERNEL=="watchdog*", OWNER="postgres", GROUP="postgres", MODE="0600"

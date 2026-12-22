@@ -56,7 +56,9 @@ flowchart TB
   Anwendung, Auswertung, Monitoring und Schemaänderungen.
 - **Hochverfügbarkeit:** Patroni 4.1 mit etcd 3.5 (ein Mitglied, auf pg2), asynchrone
   Streaming-Replikation mit Replikationsslots, `pg_rewind` holt einen früheren Leader zurück.
-  Clusterweite Einstellungen stehen als Code in `patroni/dcs.yml`.
+  Clusterweite Einstellungen stehen als Code in `patroni/dcs.yml`. Ein Software-Watchdog
+  (softdog) startet den Leader neu, wenn dessen Patroni hängt, 5 s bevor der Leader-Schlüssel in
+  etcd abläuft.
 - **Sicherung:** pgBackRest 2.60 mit WAL-Archivierung von pg1. Vollsicherung sonntags,
   Differenzsicherung montags bis samstags, jeden Morgen eine Prüfung. Das Repository liegt auf
   einem eigenen Volume, komprimiert (zstd) und verschlüsselt (AES-256); zwei Vollsicherungen
@@ -94,6 +96,10 @@ flowchart TB
   (`maximum_lag_on_failover`), und beide Failover-Tests verloren keine Daten.
 - **Ein etcd-Mitglied:** für ein Lab mit zwei Servern in Kauf genommen und unten bei den Lücken
   genannt.
+- **Watchdog im Modus automatic statt required:** Ohne nutzbares Gerät läuft Patroni ungeschützt
+  weiter, statt den Leader-Schlüssel abzugeben; Ansible prüft das Gerät. Den Preis zeigte die
+  Übung: Auf einem Knoten, der seit dem Start von Patroni schon Leader gewesen war, übernahm
+  Patroni 4.1.5 den Watchdog erst nach einem Neustart und war einmal still ohne ihn Leader.
 - **Ansible mit Bitwarden statt ansible-vault:** kein Geheimnis im Repository, auch kein
   verschlüsseltes.
 - **Noch kein Verbindungspooler:** Die gemessene Spitze liegt bei 5 Verbindungen je Server. Ab
@@ -118,6 +124,7 @@ flowchart TB
 | 8 | Neustart beider Server nacheinander | jeder nach rund 20 s zurück, Switchover mit Sekunden Schreibpause |
 | 8 | pg1 mit Ansible neu aufgebaut | aus einem leeren System wieder Replik (ok=113, changed=58), 405 wirksame Einstellungen gleich |
 | danach | WAL des UPDATE aus Woche 5 je Kompressionsverfahren (`wal_compression`) | ohne 656 MB; lz4 362 MB in gleicher Zeit (gewählt); zstd 256 MB in doppelter Zeit; pglz 346 MB in zwölffacher Zeit |
+| danach | Patroni auf dem Leader eingefroren (Watchdog-Test) | Server-Reset 25 s nach dem letzten Lebenszeichen, die Replik rund 7 s später Leader; nie zwei Primärinstanzen |
 
 ## Was schiefging: acht Störungen
 
@@ -150,7 +157,6 @@ Gegenmaßnahme danach mit derselben Störung geprüft, in den anderen beiden mit
 - **WAL wird nur von pg1 archiviert.** Solange pg2 Leader ist, gibt es für diese Zeit kein
   Point-in-Time-Recovery.
 - **Keine Lasttests** über die künstliche Last der Übungen hinaus.
-- **Patroni ohne Watchdog.**
 
 ## Aufbau des Repositorys
 

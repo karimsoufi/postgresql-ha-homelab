@@ -55,7 +55,8 @@ flowchart TB
   for the application, reporting, monitoring and schema migrations.
 - **High availability:** Patroni 4.1 with etcd 3.5 (one member, on pg2), asynchronous streaming
   replication with replication slots, `pg_rewind` to bring a former leader back. Cluster-wide
-  settings are code in `patroni/dcs.yml`.
+  settings are code in `patroni/dcs.yml`. A software watchdog (softdog) resets the leader if its
+  Patroni hangs, 5 s before the leader lock in etcd expires.
 - **Backup:** pgBackRest 2.60 with WAL archiving from pg1. Full backup on Sundays, differential
   Monday to Saturday, a check every morning. The repository lives on its own volume, compressed
   (zstd) and encrypted (AES-256); two full backups are kept.
@@ -91,6 +92,10 @@ flowchart TB
   can lose the last transactions. Patroni only promotes a replica that is at most 1 MB behind
   (`maximum_lag_on_failover`), and both failover tests lost no data.
 - **One etcd member:** accepted for a two-server lab and listed under what is still missing.
+- **Watchdog in automatic mode, not required:** without a usable device Patroni keeps running
+  unprotected instead of giving up the leader lock; Ansible checks the device. The drill showed the
+  price: on a node that had been leader since Patroni started, Patroni 4.1.5 took the watchdog over
+  only after a restart and was leader once without it, silently.
 - **Ansible with Bitwarden instead of ansible-vault:** no secret in the repository, not even an
   encrypted one.
 - **No connection pooler yet:** the measured peak is 5 connections per server. The thresholds for
@@ -115,6 +120,7 @@ flowchart TB
 | 8 | Restart of both servers, one after the other | each back in about 20 s, switchovers with a write pause of seconds |
 | 8 | pg1 rebuilt with Ansible | replica again from an empty system (ok=113, changed=58), 405 effective settings identical |
 | after 8 | WAL of the week 5 UPDATE per compression method (`wal_compression`) | none 656 MB; lz4 362 MB in the same time (chosen); zstd 256 MB in twice the time; pglz 346 MB in twelve times the time |
+| after 8 | Patroni frozen on the leader (watchdog test) | server reset 25 s after the last heartbeat, the replica leader about 7 s later; never two primaries |
 
 ## What went wrong: eight incidents
 
@@ -146,7 +152,6 @@ was then tested against the same fault, in the other two with rule tests and pro
 - **WAL is archived only from pg1.** While pg2 is the leader, there is no point-in-time recovery
   for that period.
 - **No load tests** beyond the synthetic load of the drills.
-- **Patroni without a watchdog.**
 
 ## Repository layout
 
